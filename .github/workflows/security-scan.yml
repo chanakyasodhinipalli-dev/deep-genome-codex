@@ -110,7 +110,7 @@ jobs:
         run: pip-audit --strict --desc on --output pip-audit-results.json --format json || true
 
       - name: Upload audit results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: pip-audit-results
