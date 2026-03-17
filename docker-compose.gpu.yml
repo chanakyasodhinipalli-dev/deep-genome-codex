@@ -1,0 +1,49 @@
+services:
+  triton:
+    image: nvcr.io/nvidia/tritonserver:24.10-py3
+    container_name: dgr-triton
+    ports:
+      - "8000:8000"
+      - "8001:8001"
+      - "8002:8002"
+    volumes:
+      - ./models:/models
+    command: ["tritonserver", "--model-repository=/models", "--log-verbose=1"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/v2/health/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  esm2-worker:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.gpu
+    container_name: dgr-esm2-worker
+    environment:
+      - MODEL_NAME=esm2_t33_650M_UR50D
+      - TRITON_HOST=triton
+      - TRITON_GRPC_PORT=8001
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+    depends_on:
+      triton:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

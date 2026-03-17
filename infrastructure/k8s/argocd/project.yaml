@@ -1,0 +1,53 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: deep-genome
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Deep Genome Research platform project
+  sourceRepos:
+    - "https://github.com/AIMeD-ai/deep-genome-codex.git"
+  destinations:
+    - namespace: deep-genome
+      server: https://kubernetes.default.svc
+    - namespace: argocd
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: Secret
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ServiceAccount
+    - group: apps
+      kind: Deployment
+    - group: apps
+      kind: StatefulSet
+    - group: autoscaling
+      kind: HorizontalPodAutoscaler
+    - group: policy
+      kind: PodDisruptionBudget
+    - group: networking.k8s.io
+      kind: Ingress
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+  roles:
+    - name: admin
+      description: Admin access to deep-genome project
+      policies:
+        - p, proj:deep-genome:admin, applications, *, deep-genome/*, allow
+      groups:
+        - deep-genome-admins
+    - name: readonly
+      description: Read-only access to deep-genome project
+      policies:
+        - p, proj:deep-genome:readonly, applications, get, deep-genome/*, allow
+      groups:
+        - deep-genome-viewers

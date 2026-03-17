@@ -1,0 +1,587 @@
+# Deep Genome Research — Prometheus Alerting Rules
+# Platform-wide alerts for API, GPU, agents, databases, and infrastructure.
+
+groups:
+  # ─── API Performance ──────────────────────────────────────────────────
+  - name: dgr_api_latency
+    rules:
+      - alert: APILatencyP95Warning
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(http_request_duration_seconds_bucket{job!=""}[5m])) by (le, job)
+          ) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "High p95 API latency on {{ $labels.job }}"
+          description: "p95 latency is {{ $value | humanizeDuration }} (threshold 500ms) for service {{ $labels.job }}."
+          runbook_url: "https://wiki.aimed.ai/runbooks/api-latency"
+
+      - alert: APILatencyP99Critical
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(http_request_duration_seconds_bucket{job!=""}[5m])) by (le, job)
+          ) > 2.0
+        for: 5m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Critical p99 API latency on {{ $labels.job }}"
+          description: "p99 latency is {{ $value | humanizeDuration }} (threshold 2s) for service {{ $labels.job }}."
+          runbook_url: "https://wiki.aimed.ai/runbooks/api-latency"
+
+  # ─── Error Rates ──────────────────────────────────────────────────────
+  - name: dgr_error_rates
+    rules:
+      - alert: ErrorRateWarning
+        expr: |
+          (
+            sum(rate(http_requests_total{status=~"5.."}[5m])) by (job)
+            /
+            sum(rate(http_requests_total[5m])) by (job)
+          ) * 100 > 1
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Elevated error rate on {{ $labels.job }}"
+          description: "Error rate is {{ $value | printf \"%.2f\" }}% (threshold 1%) for service {{ $labels.job }}."
+          runbook_url: "https://wiki.aimed.ai/runbooks/error-rate"
+
+      - alert: ErrorRateCritical
+        expr: |
+          (
+            sum(rate(http_requests_total{status=~"5.."}[5m])) by (job)
+            /
+            sum(rate(http_requests_total[5m])) by (job)
+          ) * 100 > 5
+        for: 5m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Critical error rate on {{ $labels.job }}"
+          description: "Error rate is {{ $value | printf \"%.2f\" }}% (threshold 5%) for service {{ $labels.job }}."
+          runbook_url: "https://wiki.aimed.ai/runbooks/error-rate"
+
+  # ─── GPU Utilization ──────────────────────────────────────────────────
+  - name: dgr_gpu
+    rules:
+      - alert: GPUUtilizationWaste
+        expr: |
+          avg_over_time(DCGM_FI_DEV_GPU_UTIL{job="gpu-nodes"}[15m]) < 10
+        for: 15m
+        labels:
+          severity: warning
+          team: ml-infra
+        annotations:
+          summary: "GPU underutilized on {{ $labels.instance }}"
+          description: "GPU {{ $labels.gpu }} on {{ $labels.instance }} has averaged {{ $value | printf \"%.1f\" }}% utilization for 15 minutes. Consider scaling down or scheduling more work."
+          runbook_url: "https://wiki.aimed.ai/runbooks/gpu-utilization"
+
+      - alert: GPUUtilizationSaturation
+        expr: |
+          avg_over_time(DCGM_FI_DEV_GPU_UTIL{job="gpu-nodes"}[5m]) > 90
+        for: 5m
+        labels:
+          severity: critical
+          team: ml-infra
+        annotations:
+          summary: "GPU saturated on {{ $labels.instance }}"
+          description: "GPU {{ $labels.gpu }} on {{ $labels.instance }} has averaged {{ $value | printf \"%.1f\" }}% utilization for 5 minutes. Inference latency may be degraded."
+          runbook_url: "https://wiki.aimed.ai/runbooks/gpu-utilization"
+
+  # ─── Agent Success Rate ───────────────────────────────────────────────
+  - name: dgr_agents
+    rules:
+      - alert: AgentSuccessRateWarning
+        expr: |
+          (
+            sum(rate(agent_workflow_completed_total{status="success"}[15m])) by (agent_type)
+            /
+            sum(rate(agent_workflow_completed_total[15m])) by (agent_type)
+          ) * 100 < 95
+        for: 10m
+        labels:
+          severity: warning
+          team: agents
+        annotations:
+          summary: "Agent success rate degraded for {{ $labels.agent_type }}"
+          description: "{{ $labels.agent_type }} agent success rate is {{ $value | printf \"%.1f\" }}% (threshold 95%)."
+          runbook_url: "https://wiki.aimed.ai/runbooks/agent-success"
+
+      - alert: AgentSuccessRateCritical
+        expr: |
+          (
+            sum(rate(agent_workflow_completed_total{status="success"}[15m])) by (agent_type)
+            /
+            sum(rate(agent_workflow_completed_total[15m])) by (agent_type)
+          ) * 100 < 80
+        for: 10m
+        labels:
+          severity: critical
+          team: agents
+        annotations:
+          summary: "Agent success rate critically low for {{ $labels.agent_type }}"
+          description: "{{ $labels.agent_type }} agent success rate is {{ $value | printf \"%.1f\" }}% (threshold 80%). Immediate investigation required."
+          runbook_url: "https://wiki.aimed.ai/runbooks/agent-success"
+
+  # ─── Database Connection Pool ─────────────────────────────────────────
+  - name: dgr_database
+    rules:
+      - alert: DBConnectionPoolWarning
+        expr: |
+          (
+            pg_stat_activity_count{datname="deepgenome"}
+            /
+            pg_settings_max_connections
+          ) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Database connection pool usage high"
+          description: "{{ $value | printf \"%.1f\" }}% of PostgreSQL connections are in use (threshold 80%)."
+          runbook_url: "https://wiki.aimed.ai/runbooks/db-connections"
+
+      - alert: DBConnectionPoolCritical
+        expr: |
+          (
+            pg_stat_activity_count{datname="deepgenome"}
+            /
+            pg_settings_max_connections
+          ) * 100 > 95
+        for: 2m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Database connection pool near exhaustion"
+          description: "{{ $value | printf \"%.1f\" }}% of PostgreSQL connections are in use (threshold 95%). New connections will be refused imminently."
+          runbook_url: "https://wiki.aimed.ai/runbooks/db-connections"
+
+      - alert: DBQueryLatencyHigh
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(db_query_duration_seconds_bucket[5m])) by (le, job)
+          ) > 1.0
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Database query latency elevated on {{ $labels.job }}"
+          description: "p95 DB query latency is {{ $value | humanizeDuration }} for {{ $labels.job }}."
+          runbook_url: "https://wiki.aimed.ai/runbooks/db-query-latency"
+
+  # ─── Redis ────────────────────────────────────────────────────────────
+  - name: dgr_redis
+    rules:
+      - alert: RedisMemoryWarning
+        expr: |
+          (redis_memory_used_bytes / redis_memory_max_bytes) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Redis memory usage high on {{ $labels.instance }}"
+          description: "Redis is using {{ $value | printf \"%.1f\" }}% of max memory (threshold 80%)."
+          runbook_url: "https://wiki.aimed.ai/runbooks/redis-memory"
+
+      - alert: RedisMemoryCritical
+        expr: |
+          (redis_memory_used_bytes / redis_memory_max_bytes) * 100 > 95
+        for: 2m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Redis memory near exhaustion on {{ $labels.instance }}"
+          description: "Redis is using {{ $value | printf \"%.1f\" }}% of max memory (threshold 95%). Evictions are likely occurring."
+          runbook_url: "https://wiki.aimed.ai/runbooks/redis-memory"
+
+  # ─── Disk Space ───────────────────────────────────────────────────────
+  - name: dgr_disk
+    rules:
+      - alert: DiskSpaceWarning
+        expr: |
+          (
+            (node_filesystem_size_bytes{mountpoint="/"} - node_filesystem_avail_bytes{mountpoint="/"})
+            /
+            node_filesystem_size_bytes{mountpoint="/"}
+          ) * 100 > 80
+        for: 10m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Disk space running low on {{ $labels.instance }}"
+          description: "{{ $labels.instance }} root filesystem is {{ $value | printf \"%.1f\" }}% full (threshold 80%)."
+          runbook_url: "https://wiki.aimed.ai/runbooks/disk-space"
+
+      - alert: DiskSpaceCritical
+        expr: |
+          (
+            (node_filesystem_size_bytes{mountpoint="/"} - node_filesystem_avail_bytes{mountpoint="/"})
+            /
+            node_filesystem_size_bytes{mountpoint="/"}
+          ) * 100 > 90
+        for: 5m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Disk space critically low on {{ $labels.instance }}"
+          description: "{{ $labels.instance }} root filesystem is {{ $value | printf \"%.1f\" }}% full (threshold 90%). Immediate action required."
+          runbook_url: "https://wiki.aimed.ai/runbooks/disk-space"
+
+  # ─── MCP Server Health ────────────────────────────────────────────────
+  - name: dgr_mcp
+    rules:
+      - alert: MCPServerDown
+        expr: |
+          up{job=~"mcp-.*"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "MCP server {{ $labels.job }} is down"
+          description: "MCP server {{ $labels.job }} on {{ $labels.instance }} has been unreachable for more than 1 minute. Agent tool calls will fail."
+          runbook_url: "https://wiki.aimed.ai/runbooks/mcp-health"
+
+      - alert: MCPToolCallLatencyHigh
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(mcp_tool_call_duration_seconds_bucket[5m])) by (le, tool_name)
+          ) > 5.0
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "MCP tool {{ $labels.tool_name }} latency elevated"
+          description: "p95 latency for MCP tool {{ $labels.tool_name }} is {{ $value | humanizeDuration }}."
+          runbook_url: "https://wiki.aimed.ai/runbooks/mcp-latency"
+
+  # ─── Queue Depth ──────────────────────────────────────────────────────
+  - name: dgr_queues
+    rules:
+      - alert: QueueDepthWarning
+        expr: |
+          celery_queue_length{queue!=""} > 100
+        for: 10m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Task queue {{ $labels.queue }} backing up"
+          description: "Queue {{ $labels.queue }} has {{ $value }} pending tasks (threshold 100). Workers may be undersized."
+          runbook_url: "https://wiki.aimed.ai/runbooks/queue-depth"
+
+      - alert: QueueDepthCritical
+        expr: |
+          celery_queue_length{queue!=""} > 500
+        for: 5m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Task queue {{ $labels.queue }} severely backed up"
+          description: "Queue {{ $labels.queue }} has {{ $value }} pending tasks (threshold 500). Users will experience significant delays."
+          runbook_url: "https://wiki.aimed.ai/runbooks/queue-depth"
+
+  # ─── Certificate Expiry ───────────────────────────────────────────────
+  - name: dgr_certificates
+    rules:
+      - alert: CertificateExpiryWarning
+        expr: |
+          (probe_ssl_earliest_cert_expiry - time()) / 86400 < 30
+        for: 1h
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "TLS certificate expiring soon for {{ $labels.instance }}"
+          description: "Certificate for {{ $labels.instance }} expires in {{ $value | printf \"%.0f\" }} days (threshold 30 days)."
+          runbook_url: "https://wiki.aimed.ai/runbooks/cert-renewal"
+
+      - alert: CertificateExpiryCritical
+        expr: |
+          (probe_ssl_earliest_cert_expiry - time()) / 86400 < 7
+        for: 1h
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "TLS certificate about to expire for {{ $labels.instance }}"
+          description: "Certificate for {{ $labels.instance }} expires in {{ $value | printf \"%.0f\" }} days (threshold 7 days). Immediate renewal required."
+          runbook_url: "https://wiki.aimed.ai/runbooks/cert-renewal"
+
+  # ─── Pod Restarts ─────────────────────────────────────────────────────
+  - name: dgr_pod_restarts
+    rules:
+      - alert: PodRestartRateHigh
+        expr: |
+          increase(kube_pod_container_status_restarts_total{namespace="deepgenome"}[1h]) > 3
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Pod {{ $labels.pod }} restarting frequently"
+          description: "Container {{ $labels.container }} in pod {{ $labels.pod }} has restarted {{ $value | printf \"%.0f\" }} times in the last hour."
+          runbook_url: "https://wiki.aimed.ai/runbooks/pod-restarts"
+
+      - alert: PodCrashLooping
+        expr: |
+          increase(kube_pod_container_status_restarts_total{namespace="deepgenome"}[15m]) > 5
+        for: 5m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Pod {{ $labels.pod }} is crash-looping"
+          description: "Container {{ $labels.container }} in pod {{ $labels.pod }} has restarted {{ $value | printf \"%.0f\" }} times in the last 15 minutes. Service is likely unavailable."
+          runbook_url: "https://wiki.aimed.ai/runbooks/pod-restarts"
+
+  # ─── Memory Usage by Service ──────────────────────────────────────────
+  - name: dgr_memory
+    rules:
+      - alert: ServiceMemoryWarning
+        expr: |
+          (
+            container_memory_working_set_bytes{namespace="deepgenome", container!="", container!="POD"}
+            /
+            container_spec_memory_limit_bytes{namespace="deepgenome", container!="", container!="POD"}
+          ) * 100 > 80
+        for: 10m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "High memory usage for {{ $labels.container }}"
+          description: "Container {{ $labels.container }} in pod {{ $labels.pod }} is using {{ $value | printf \"%.1f\" }}% of its memory limit (threshold 80%)."
+          runbook_url: "https://wiki.aimed.ai/runbooks/memory-usage"
+
+      - alert: ServiceMemoryCritical
+        expr: |
+          (
+            container_memory_working_set_bytes{namespace="deepgenome", container!="", container!="POD"}
+            /
+            container_spec_memory_limit_bytes{namespace="deepgenome", container!="", container!="POD"}
+          ) * 100 > 95
+        for: 5m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Memory near limit for {{ $labels.container }}"
+          description: "Container {{ $labels.container }} in pod {{ $labels.pod }} is using {{ $value | printf \"%.1f\" }}% of its memory limit (threshold 95%). OOM kill is imminent."
+          runbook_url: "https://wiki.aimed.ai/runbooks/memory-usage"
+
+      - alert: ServiceMemoryLeakSuspected
+        expr: |
+          deriv(container_memory_working_set_bytes{namespace="deepgenome", container!="", container!="POD"}[1h]) > 10485760
+        for: 2h
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Possible memory leak in {{ $labels.container }}"
+          description: "Container {{ $labels.container }} memory has been growing steadily at >10MB/hr for 2 hours."
+          runbook_url: "https://wiki.aimed.ai/runbooks/memory-leak"
+
+  # ─── GPU Cost Monitoring ───────────────────────────────────────────────
+  - name: dgr_gpu_cost
+    rules:
+      - alert: GPUBudgetAlertThreshold
+        expr: |
+          gpu_budget_utilization_ratio * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+          team: ml-infra
+        annotations:
+          summary: "GPU budget alert for org {{ $labels.org_id }}"
+          description: "Organization {{ $labels.org_id }} has consumed {{ $value | printf \"%.1f\" }}% of their GPU budget (threshold 80%). Review usage or increase budget."
+          runbook_url: "https://wiki.aimed.ai/runbooks/gpu-budget"
+
+      - alert: GPUBudgetHardCap
+        expr: |
+          gpu_budget_utilization_ratio * 100 > 95
+        for: 1m
+        labels:
+          severity: critical
+          team: ml-infra
+        annotations:
+          summary: "GPU budget hard cap reached for org {{ $labels.org_id }}"
+          description: "Organization {{ $labels.org_id }} has consumed {{ $value | printf \"%.1f\" }}% of their GPU budget (hard cap 95%). New GPU jobs will be rejected."
+          runbook_url: "https://wiki.aimed.ai/runbooks/gpu-budget"
+
+      - alert: GPUCostSpike
+        expr: |
+          increase(gpu_cost_dollars_total[1h]) > 50
+        for: 5m
+        labels:
+          severity: warning
+          team: ml-infra
+        annotations:
+          summary: "GPU cost spike detected for org {{ $labels.org_id }}"
+          description: "GPU costs for org {{ $labels.org_id }} increased by ${{ $value | printf \"%.2f\" }} in the last hour (threshold $50/hr)."
+          runbook_url: "https://wiki.aimed.ai/runbooks/gpu-cost-spike"
+
+      - alert: SpotInterruptionRate
+        expr: |
+          increase(gpu_spot_interruption_total[1h]) > 5
+        for: 5m
+        labels:
+          severity: warning
+          team: ml-infra
+        annotations:
+          summary: "High spot instance interruption rate"
+          description: "{{ $value | printf \"%.0f\" }} spot interruptions in the last hour on {{ $labels.provider }}/{{ $labels.instance_type }}. Consider switching to on-demand."
+          runbook_url: "https://wiki.aimed.ai/runbooks/spot-interruptions"
+
+  # ─── Model Health & Fallback ───────────────────────────────────────────
+  - name: dgr_model_health
+    rules:
+      - alert: ModelUnhealthy
+        expr: |
+          model_health_status == 0
+        for: 5m
+        labels:
+          severity: warning
+          team: ml-infra
+        annotations:
+          summary: "Model {{ $labels.model_id }} is unhealthy"
+          description: "Model {{ $labels.model_id }} on {{ $labels.provider }} has failed health checks for 5 minutes. Fallback chain will be used."
+          runbook_url: "https://wiki.aimed.ai/runbooks/model-health"
+
+      - alert: ModelFallbackRateHigh
+        expr: |
+          increase(model_fallback_total[1h]) > 10
+        for: 5m
+        labels:
+          severity: warning
+          team: ml-infra
+        annotations:
+          summary: "High model fallback rate for {{ $labels.primary_model }}"
+          description: "Model {{ $labels.primary_model }} triggered {{ $value | printf \"%.0f\" }} fallbacks to {{ $labels.fallback_model }} in the last hour."
+          runbook_url: "https://wiki.aimed.ai/runbooks/model-fallback"
+
+      - alert: LicenseViolationDetected
+        expr: |
+          increase(model_license_violation_total[1h]) > 0
+        for: 1m
+        labels:
+          severity: critical
+          team: legal
+        annotations:
+          summary: "License violation detected for model {{ $labels.model_id }}"
+          description: "Model {{ $labels.model_id }} triggered a {{ $labels.violation_type }} license violation. Immediate review required."
+          runbook_url: "https://wiki.aimed.ai/runbooks/license-compliance"
+
+  # ─── MCP Security ─────────────────────────────────────────────────────
+  - name: dgr_mcp_security
+    rules:
+      - alert: MCPCircuitBreakerTripped
+        expr: |
+          increase(mcp_circuit_breaker_trips_total[15m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "MCP circuit breaker tripped for {{ $labels.tool_name }}@{{ $labels.server }}"
+          description: "Circuit breaker opened for MCP tool {{ $labels.tool_name }} on server {{ $labels.server }}. Tool calls are being rejected."
+          runbook_url: "https://wiki.aimed.ai/runbooks/mcp-circuit-breaker"
+
+      - alert: MCPKillSwitchActive
+        expr: |
+          mcp_kill_switch_active == 1
+        for: 1m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "MCP kill switch active for {{ $labels.tool_name }}"
+          description: "Kill switch is active for MCP tool {{ $labels.tool_name }}. All calls to this tool are blocked."
+          runbook_url: "https://wiki.aimed.ai/runbooks/mcp-kill-switch"
+
+      - alert: MCPSandboxViolationRate
+        expr: |
+          increase(mcp_sandbox_violation_total[15m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "MCP sandbox violations detected for {{ $labels.tool_name }}"
+          description: "{{ $value | printf \"%.0f\" }} sandbox violations of type {{ $labels.violation_type }} for tool {{ $labels.tool_name }} in 15 minutes."
+          runbook_url: "https://wiki.aimed.ai/runbooks/mcp-sandbox"
+
+      - alert: MCPExecutionTimeoutRate
+        expr: |
+          increase(mcp_execution_timeout_total[15m]) > 3
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "MCP tool {{ $labels.tool_name }} timing out frequently"
+          description: "{{ $value | printf \"%.0f\" }} timeouts for tool {{ $labels.tool_name }}@{{ $labels.server }} in 15 minutes."
+          runbook_url: "https://wiki.aimed.ai/runbooks/mcp-timeout"
+
+  # ─── Hallucination Detection ───────────────────────────────────────────
+  - name: dgr_hallucination
+    rules:
+      - alert: HighFabricatedCitationRate
+        expr: |
+          (
+            increase(citation_verification_total{status="fabricated"}[1h])
+            /
+            clamp_min(increase(citation_verification_total[1h]), 1)
+          ) * 100 > 20
+        for: 10m
+        labels:
+          severity: warning
+          team: agents
+        annotations:
+          summary: "High fabricated citation rate detected"
+          description: "{{ $value | printf \"%.1f\" }}% of citations verified in the last hour were fabricated (threshold 20%). LLM may be hallucinating."
+          runbook_url: "https://wiki.aimed.ai/runbooks/hallucination"
+
+      - alert: HumanReviewBacklog
+        expr: |
+          increase(human_review_required_total[1h]) > 20
+        for: 10m
+        labels:
+          severity: warning
+          team: agents
+        annotations:
+          summary: "High volume of human review requests"
+          description: "{{ $value | printf \"%.0f\" }} responses flagged for human review in the last hour. Review backlog may be growing."
+          runbook_url: "https://wiki.aimed.ai/runbooks/human-review"
+
+      - alert: LowConfidenceResponseRate
+        expr: |
+          (
+            increase(claim_confidence_score_bucket{le="0.4"}[1h])
+            /
+            clamp_min(increase(claim_confidence_score_count[1h]), 1)
+          ) * 100 > 30
+        for: 15m
+        labels:
+          severity: warning
+          team: agents
+        annotations:
+          summary: "High rate of low-confidence claims"
+          description: "{{ $value | printf \"%.1f\" }}% of claims scored below 0.4 confidence in the last hour. Agent quality may be degraded."
+          runbook_url: "https://wiki.aimed.ai/runbooks/agent-confidence"

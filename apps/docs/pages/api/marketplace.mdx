@@ -1,0 +1,213 @@
+# Marketplace API
+
+The Marketplace API handles integrations with cloud marketplace providers (AWS Marketplace and GCP Marketplace). It processes subscription events, resolves customer identities, and manages entitlement synchronisation.
+
+## Overview
+
+When a customer subscribes to Deep Genome Research through a cloud marketplace, the following flow occurs:
+
+1. Customer clicks "Subscribe" on the marketplace listing.
+2. Marketplace sends a subscription notification to our SNS topic.
+3. An SQS queue receives the message and triggers a Lambda processor.
+4. The Lambda resolves the customer identity and creates or updates their account.
+5. The customer is redirected to the DGR registration page with their marketplace token.
+6. DGR links the marketplace subscription to the customer's organisation.
+
+## Endpoints
+
+### Resolve Marketplace Customer
+
+Resolves an AWS Marketplace registration token to a customer identifier and creates the corresponding organisation.
+
+```
+POST /api/v1/marketplace/resolve
+```
+
+**Request Body:**
+
+```json
+{
+  "registration_token": "eyJhbGciOiJSUzI1NiIs...",
+  "provider": "aws"
+}
+```
+
+**Response:**
+
+```json
+{
+  "customer_id": "cust_mp_abc123",
+  "product_code": "prod_dgr_saas",
+  "org_id": "550e8400-e29b-41d4-a716-446655440000",
+  "plan": "professional",
+  "entitlements": [
+    {
+      "dimension": "DGRProfessional",
+      "value": 1,
+      "expiration": "2027-03-17T00:00:00Z"
+    }
+  ]
+}
+```
+
+### Get Marketplace Listing Status
+
+Returns the current status of marketplace listings across all providers.
+
+```
+GET /api/v1/marketplace/listings
+```
+
+**Response:**
+
+```json
+{
+  "listings": [
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440000",
+      "provider": "aws",
+      "product_id": "prod_dgr_saas",
+      "listing_status": "active",
+      "plan_mapping": {
+        "DGRStarter": "starter",
+        "DGRProfessional": "professional",
+        "DGREnterprise": "enterprise",
+        "DGRAcademic": "academic"
+      },
+      "metering_config": {
+        "dimension_key": "ai_credits_consumed",
+        "unit": "credits",
+        "metering_interval_hours": 1
+      },
+      "created_at": "2026-01-15T00:00:00Z",
+      "updated_at": "2026-03-17T00:00:00Z"
+    }
+  ]
+}
+```
+
+### Report Marketplace Usage
+
+Submits usage metering data to the marketplace provider for billing. This endpoint is called internally by the billing service on an hourly schedule.
+
+```
+POST /api/v1/marketplace/meter
+```
+
+**Request Body:**
+
+```json
+{
+  "customer_id": "cust_mp_abc123",
+  "provider": "aws",
+  "dimension": "ai_credits_consumed",
+  "quantity": 150,
+  "timestamp": "2026-03-17T12:00:00Z"
+}
+```
+
+**Response:**
+
+```json
+{
+  "metering_record_id": "mr_abc123",
+  "status": "accepted",
+  "customer_id": "cust_mp_abc123",
+  "dimension": "ai_credits_consumed",
+  "quantity": 150,
+  "timestamp": "2026-03-17T12:00:00Z"
+}
+```
+
+### Get Marketplace Entitlements
+
+Retrieves current entitlements for a marketplace customer.
+
+```
+GET /api/v1/marketplace/entitlements/{customer_id}
+```
+
+**Response:**
+
+```json
+{
+  "customer_id": "cust_mp_abc123",
+  "provider": "aws",
+  "entitlements": [
+    {
+      "dimension": "DGRProfessional",
+      "value": 1,
+      "expiration": "2027-03-17T00:00:00Z"
+    },
+    {
+      "dimension": "AdditionalUsers",
+      "value": 25,
+      "expiration": "2027-03-17T00:00:00Z"
+    }
+  ],
+  "active_plan": "professional",
+  "subscription_status": "active"
+}
+```
+
+### Webhook: Subscription Events
+
+The platform receives marketplace subscription lifecycle events via SNS/SQS. Events are processed by the entitlement Lambda function.
+
+**Event Types:**
+
+| Event | Description |
+|-------|-------------|
+| `subscribe-success` | Customer subscription activated |
+| `subscribe-fail` | Customer subscription failed |
+| `unsubscribe-pending` | Cancellation initiated (grace period) |
+| `unsubscribe-success` | Cancellation completed |
+| `entitlement-updated` | Plan changed (upgrade/downgrade) |
+
+**SNS Message Format:**
+
+```json
+{
+  "action": "subscribe-success",
+  "customer-identifier": "cust_mp_abc123",
+  "product-code": "prod_dgr_saas",
+  "offer-identifier": "offer_abc123",
+  "agreement-id": "agr_abc123",
+  "effective-date": "2026-03-17T00:00:00Z"
+}
+```
+
+## Plan Mapping
+
+Marketplace plan dimensions map to internal DGR plans:
+
+| Marketplace Dimension | Internal Plan | Monthly Price |
+|----------------------|---------------|---------------|
+| `DGRAcademic` | academic | $0 |
+| `DGRStarter` | starter | $99 |
+| `DGRProfessional` | professional | $499 |
+| `DGREnterprise` | enterprise | Custom |
+
+## Metering Dimensions
+
+Usage is reported to the marketplace using these metering dimensions:
+
+| Dimension Key | Description | Unit |
+|--------------|-------------|------|
+| `ai_credits_consumed` | AI credits used for compute operations | credits |
+| `storage_gb` | Data storage consumed | GB-month |
+| `api_requests` | External API calls made | requests |
+
+Metering data is reported hourly to ensure accurate billing through the marketplace provider.
+
+## Error Codes
+
+| Status Code | Description |
+|-------------|-------------|
+| 400 | Invalid registration token or request body |
+| 401 | Missing authentication |
+| 403 | Customer not authorized for this product |
+| 404 | Customer or listing not found |
+| 409 | Customer already registered |
+| 422 | Metering data validation failed |
+| 500 | Internal server error or marketplace API failure |

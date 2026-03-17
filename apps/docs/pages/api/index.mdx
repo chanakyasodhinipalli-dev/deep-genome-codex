@@ -1,0 +1,73 @@
+# API Reference
+
+All backend services expose REST APIs with auto-generated OpenAPI documentation.
+
+## Base URL
+
+- **Local development:** `http://localhost:8080/api/v1`
+- **Staging:** `https://api-staging.deepgenome.research/api/v1`
+- **Production:** `https://api.deepgenome.research/api/v1`
+
+## Authentication
+
+All API requests (except health checks) require a Bearer token:
+
+```
+Authorization: Bearer <access_token>
+```
+
+Tokens are obtained via Auth0 OAuth 2.1 flow.
+
+## Common Headers
+
+| Header | Description |
+|--------|-------------|
+| `Authorization` | Bearer token |
+| `X-Request-ID` | Auto-generated request correlation ID |
+| `X-Tenant-ID` | Organization ID (extracted from token) |
+| `Content-Type` | `application/json` |
+
+## Response Format
+
+All endpoints return a consistent response envelope:
+
+```json
+{
+  "success": true,
+  "data": { ... },
+  "error": null,
+  "request_id": "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+## Error Responses
+
+```json
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Invalid sequence format",
+    "details": { "field": "sequence", "reason": "Contains invalid characters" }
+  },
+  "request_id": "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+## OpenAPI Documentation
+
+Each service exposes interactive Swagger UI:
+
+| Service | Swagger URL |
+|---------|------------|
+| Auth | http://localhost:8001/docs |
+| Sequence | http://localhost:8002/docs |
+| Structure | http://localhost:8003/docs |
+| Pathway | http://localhost:8004/docs |
+| RAG | http://localhost:8005/docs |
+| Agent Orchestrator | http://localhost:8006/docs |
+| MCP Gateway | http://localhost:8007/docs |
+| Dataset | http://localhost:8008/docs |
+| Report | http://localhost:8009/docs |
+| Notification | http://localhost:8010/docs |

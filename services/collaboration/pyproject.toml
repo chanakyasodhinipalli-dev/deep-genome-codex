@@ -1,0 +1,13 @@
+[project]
+name = "dgr-collaboration-service"
+version = "0.1.0"
+description = "Team collaboration features for shared workspaces and comments"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+dependencies = [
+    "deep-genome-codex",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

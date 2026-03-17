@@ -1,0 +1,41 @@
+# Backend Services
+
+Deep Genome Research consists of 10 backend microservices, each responsible for a specific domain.
+
+## Service Map
+
+| Service | Port | Purpose |
+|---------|------|---------|
+| Auth | 8001 | Authentication, user/org management, RBAC |
+| Sequence | 8002 | Sequence analysis, similarity search, BLAST |
+| Structure | 8003 | Protein structure prediction (Chai-1, ESMFold) |
+| Pathway | 8004 | Pathway enrichment, interactions, drug targets |
+| RAG | 8005 | RAG chatbot with hybrid retrieval |
+| Agent Orchestrator | 8006 | LangGraph agent orchestration |
+| MCP Gateway | 8007 | Routes tool calls to MCP servers |
+| Dataset | 8008 | Dataset upload, processing, management |
+| Report | 8009 | Report generation and export |
+| Notification | 8010 | WebSocket notifications, email |
+
+## Shared Infrastructure
+
+All services share:
+- **Config:** `services/core/config.py` — Pydantic settings with env var loading
+- **Database:** `services/core/database.py` — Async SQLAlchemy 2.0 engine/session
+- **Auth:** `services/core/auth.py` — JWT validation, RBAC, tenant context
+- **Logging:** `services/core/logging.py` — Structured JSON logging via structlog
+- **Metrics:** `services/core/metrics.py` — Prometheus metrics middleware
+- **Events:** `services/core/events.py` — Redis pub/sub event bus
+
+## Running Services
+
+```bash
+# Start all infrastructure (databases, cache, etc.)
+make dev
+
+# Start all backend services
+make dev-api
+
+# Start individual service
+uv run uvicorn services.auth.app.main:app --host 0.0.0.0 --port 8001 --reload
+```

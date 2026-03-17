@@ -1,0 +1,159 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hitrust
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: hitrust
+    app.kubernetes.io/part-of: deep-genome-codex
+    app.kubernetes.io/component: backend
+    compliance: hitrust
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hitrust
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hitrust
+        app.kubernetes.io/part-of: deep-genome-codex
+        app.kubernetes.io/component: backend
+        compliance: hitrust
+      annotations:
+        seccomp.security.alpha.kubernetes.io/pod: runtime/default
+    spec:
+      serviceAccountName: deep-genome-sa
+      terminationGracePeriodSeconds: 30
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: hitrust
+          image: deep-genome-codex/hitrust:latest
+          ports:
+            - containerPort: 8020
+              protocol: TCP
+              name: http
+          envFrom:
+            - configMapRef:
+                name: deep-genome-config
+            - secretRef:
+                name: deep-genome-secrets
+          env:
+            - name: SERVICE_NAME
+              value: hitrust
+            - name: SERVICE_PORT
+              value: "8020"
+            - name: HITRUST_MODE_ENABLED
+              value: "true"
+            - name: COMPLIANCE_FRAMEWORK
+              value: "hitrust-csf-v11"
+            - name: AUDIT_LOG_LEVEL
+              value: "detailed"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8020
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8020
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            privileged: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+              readOnly: false
+            - name: audit-logs
+              mountPath: /var/log/hitrust
+              readOnly: false
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+        - name: audit-logs
+          emptyDir:
+            sizeLimit: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hitrust
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: hitrust
+    app.kubernetes.io/part-of: deep-genome-codex
+    compliance: hitrust
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8020
+      targetPort: 8020
+      protocol: TCP
+      name: http
+  selector:
+    app.kubernetes.io/name: hitrust
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: hitrust-sa
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: hitrust
+    app.kubernetes.io/part-of: deep-genome-codex
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: hitrust
+  namespace: deep-genome
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: hitrust
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80

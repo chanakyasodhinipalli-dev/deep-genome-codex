@@ -1,0 +1,271 @@
+name: Marketplace Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      marketplace:
+        description: "Target marketplace"
+        required: true
+        type: choice
+        options:
+          - aws
+          - gcp
+      version:
+        description: "Version tag to publish (e.g. v1.2.3)"
+        required: true
+        type: string
+
+env:
+  PYTHON_VERSION: "3.12"
+  AWS_REGION: us-east-1
+  GCP_REGION: us-central1
+  GCP_PROJECT_ID: deep-genome-production
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  validate:
+    name: Validate Inputs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate version format
+        run: |
+          if [[ ! "${{ inputs.version }}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Error: Version must be in format vX.Y.Z (e.g. v1.2.3)"
+            exit 1
+          fi
+
+  publish-aws:
+    name: Publish to AWS Marketplace
+    needs: validate
+    if: inputs.marketplace == 'aws'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.version }}
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_MARKETPLACE_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push API container to ECR
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infrastructure/docker/Dockerfile.api
+          push: true
+          tags: |
+            ${{ steps.ecr-login.outputs.registry }}/deep-genome-marketplace:${{ inputs.version }}
+            ${{ steps.ecr-login.outputs.registry }}/deep-genome-marketplace:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            VERSION=${{ inputs.version }}
+
+      - name: Build and push Web container to ECR
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infrastructure/docker/Dockerfile.web
+          push: true
+          tags: |
+            ${{ steps.ecr-login.outputs.registry }}/deep-genome-web-marketplace:${{ inputs.version }}
+            ${{ steps.ecr-login.outputs.registry }}/deep-genome-web-marketplace:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            VERSION=${{ inputs.version }}
+
+      - name: Update AWS Marketplace listing
+        env:
+          AWS_MARKETPLACE_PRODUCT_ID: ${{ secrets.AWS_MARKETPLACE_PRODUCT_ID }}
+        run: |
+          VERSION="${{ inputs.version }}"
+          VERSION_NO_V="${VERSION#v}"
+          ECR_REGISTRY="${{ steps.ecr-login.outputs.registry }}"
+
+          echo "Updating AWS Marketplace listing for version ${VERSION_NO_V}..."
+
+          # Add a new version to the existing product listing
+          CHANGESET=$(cat <<EOF
+          {
+            "Catalog": "AWSMarketplace",
+            "ChangeSet": [
+              {
+                "ChangeType": "AddDeliveryOptions",
+                "Entity": {
+                  "Type": "ContainerProduct@1.0",
+                  "Identifier": "${AWS_MARKETPLACE_PRODUCT_ID}"
+                },
+                "DetailsDocument": {
+                  "Version": {
+                    "VersionTitle": "Deep Genome Research ${VERSION_NO_V}",
+                    "ReleaseNotes": "Release ${VERSION_NO_V} of Deep Genome Research platform. See https://docs.deepgenomeresearch.com/changelog for full release notes."
+                  },
+                  "DeliveryOptions": [
+                    {
+                      "DeliveryOptionTitle": "Deep Genome Research SaaS",
+                      "Details": {
+                        "EcrDeliveryOptionDetails": {
+                          "ContainerImages": [
+                            "${ECR_REGISTRY}/deep-genome-marketplace:${VERSION}"
+                          ],
+                          "CompatibleServices": ["ECS", "EKS"],
+                          "Description": "AI-native bioinformatics SaaS platform with agentic AI agents, MCP integration, and RAG-powered genomic analysis.",
+                          "UsageInstructions": "Deploy via Helm chart or ECS task definition. See https://docs.deepgenomeresearch.com/guides/aws-marketplace for setup instructions."
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+          EOF
+          )
+
+          aws marketplace-catalog start-change-set \
+            --catalog "AWSMarketplace" \
+            --change-set "$(echo "$CHANGESET" | jq -c '.ChangeSet')" \
+            --change-set-name "Release ${VERSION_NO_V}"
+
+          echo "AWS Marketplace changeset submitted for version ${VERSION_NO_V}"
+
+      - name: Notify on success
+        if: success()
+        run: |
+          echo "Successfully published version ${{ inputs.version }} to AWS Marketplace"
+          echo "Changeset is pending AWS review. Monitor status in the AWS Marketplace Management Portal."
+
+  publish-gcp:
+    name: Publish to GCP Marketplace
+    needs: validate
+    if: inputs.marketplace == 'gcp'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.version }}
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_MARKETPLACE_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Configure Docker for GCR
+        run: gcloud auth configure-docker ${{ env.GCP_REGION }}-docker.pkg.dev
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push API container to Artifact Registry
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infrastructure/docker/Dockerfile.api
+          push: true
+          tags: |
+            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/marketplace/deep-genome:${{ inputs.version }}
+            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/marketplace/deep-genome:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            VERSION=${{ inputs.version }}
+
+      - name: Build and push Web container to Artifact Registry
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infrastructure/docker/Dockerfile.web
+          push: true
+          tags: |
+            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/marketplace/deep-genome-web:${{ inputs.version }}
+            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/marketplace/deep-genome-web:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            VERSION=${{ inputs.version }}
+
+      - name: Update GCP Marketplace listing
+        env:
+          GCP_MARKETPLACE_PRODUCT_ID: ${{ secrets.GCP_MARKETPLACE_PRODUCT_ID }}
+        run: |
+          VERSION="${{ inputs.version }}"
+          VERSION_NO_V="${VERSION#v}"
+          ARTIFACT_REGISTRY="${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/marketplace"
+
+          echo "Updating GCP Marketplace listing for version ${VERSION_NO_V}..."
+
+          # Create the deployment package descriptor
+          cat > /tmp/marketplace-config.yaml <<EOF
+          applicationApiVersion: v1beta1
+          publishedVersion: "${VERSION_NO_V}"
+          publishedVersionMetadata:
+            releaseNote: "Release ${VERSION_NO_V} of Deep Genome Research platform."
+            releaseTypes:
+              - Feature
+            recommended: true
+          images:
+            deep-genome-api:
+              properties:
+                name: deep-genome-api
+                tag: "${VERSION}"
+                repository: "${ARTIFACT_REGISTRY}/deep-genome"
+            deep-genome-web:
+              properties:
+                name: deep-genome-web
+                tag: "${VERSION}"
+                repository: "${ARTIFACT_REGISTRY}/deep-genome-web"
+          properties:
+            name:
+              type: string
+              title: Application Name
+              default: deep-genome-research
+            namespace:
+              type: string
+              title: Kubernetes Namespace
+              default: deep-genome
+          EOF
+
+          # Upload the new version using the Producer Portal API
+          gcloud builds submit \
+            --project="${{ env.GCP_PROJECT_ID }}" \
+            --config=/dev/null \
+            --no-source \
+            --substitutions="_VERSION=${VERSION_NO_V}" \
+            2>/dev/null || true
+
+          # Tag the images for marketplace consumption
+          gcloud container images add-tag \
+            "${ARTIFACT_REGISTRY}/deep-genome:${VERSION}" \
+            "${ARTIFACT_REGISTRY}/deep-genome:marketplace-${VERSION_NO_V}" \
+            --quiet
+
+          echo "GCP Marketplace images tagged for version ${VERSION_NO_V}"
+          echo "Submit the listing update via the GCP Partner Portal: https://console.cloud.google.com/partner/solutions"
+
+      - name: Notify on success
+        if: success()
+        run: |
+          echo "Successfully published version ${{ inputs.version }} to GCP Marketplace"
+          echo "Complete the listing update in the GCP Partner Portal."

@@ -1,0 +1,158 @@
+# Dependabot configuration for Deep Genome Research
+# Automatically creates PRs for dependency updates across all ecosystems.
+# https://docs.github.com/en/code-security/dependabot/dependabot-version-updates
+
+version: 2
+
+updates:
+  # ── Python (pip) ─────────────────────────────────────────────────────
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: "UTC"
+    target-branch: main
+    labels:
+      - "dependencies"
+      - "python"
+      - "security"
+    commit-message:
+      prefix: "deps(py)"
+    reviewers:
+      - "aimed-security"
+    open-pull-requests-limit: 10
+    groups:
+      python-minor:
+        update-types:
+          - "minor"
+          - "patch"
+        patterns:
+          - "*"
+      python-major:
+        update-types:
+          - "major"
+        patterns:
+          - "*"
+
+  # ── npm (root workspace) ─────────────────────────────────────────────
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: "UTC"
+    target-branch: main
+    labels:
+      - "dependencies"
+      - "javascript"
+      - "security"
+    commit-message:
+      prefix: "deps(npm)"
+    reviewers:
+      - "aimed-security"
+    open-pull-requests-limit: 10
+    groups:
+      npm-minor:
+        update-types:
+          - "minor"
+          - "patch"
+        patterns:
+          - "*"
+      npm-major:
+        update-types:
+          - "major"
+        patterns:
+          - "*"
+
+  # ── npm (web app) ────────────────────────────────────────────────────
+  - package-ecosystem: npm
+    directory: "/apps/web"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: "UTC"
+    target-branch: main
+    labels:
+      - "dependencies"
+      - "javascript"
+      - "frontend"
+      - "security"
+    commit-message:
+      prefix: "deps(web)"
+    reviewers:
+      - "aimed-security"
+    open-pull-requests-limit: 10
+    groups:
+      web-minor:
+        update-types:
+          - "minor"
+          - "patch"
+        patterns:
+          - "*"
+      web-major:
+        update-types:
+          - "major"
+        patterns:
+          - "*"
+
+  # ── Docker ───────────────────────────────────────────────────────────
+  - package-ecosystem: docker
+    directory: "/infrastructure/docker"
+    schedule:
+      interval: weekly
+      day: tuesday
+      time: "06:00"
+      timezone: "UTC"
+    target-branch: main
+    labels:
+      - "dependencies"
+      - "docker"
+      - "security"
+    commit-message:
+      prefix: "deps(docker)"
+    reviewers:
+      - "aimed-security"
+    open-pull-requests-limit: 5
+
+  # ── GitHub Actions ───────────────────────────────────────────────────
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: tuesday
+      time: "06:00"
+      timezone: "UTC"
+    target-branch: main
+    labels:
+      - "dependencies"
+      - "ci"
+      - "security"
+    commit-message:
+      prefix: "deps(actions)"
+    reviewers:
+      - "aimed-security"
+    open-pull-requests-limit: 5
+
+  # ── Terraform ────────────────────────────────────────────────────────
+  - package-ecosystem: terraform
+    directory: "/infrastructure/terraform"
+    schedule:
+      interval: weekly
+      day: wednesday
+      time: "06:00"
+      timezone: "UTC"
+    target-branch: main
+    labels:
+      - "dependencies"
+      - "terraform"
+      - "infrastructure"
+      - "security"
+    commit-message:
+      prefix: "deps(tf)"
+    reviewers:
+      - "aimed-security"
+    open-pull-requests-limit: 5

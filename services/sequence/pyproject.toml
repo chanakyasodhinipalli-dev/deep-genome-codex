@@ -1,0 +1,13 @@
+[project]
+name = "dgr-sequence-service"
+version = "0.1.0"
+description = "Sequence analysis, similarity search, and BLAST submission service"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+dependencies = [
+    "deep-genome-codex",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

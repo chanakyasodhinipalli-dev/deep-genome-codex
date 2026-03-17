@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: deep-genome-config
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/part-of: deep-genome-codex
+data:
+  APP_NAME: "Deep Genome Research"
+  LOG_LEVEL: "info"
+  LOG_FORMAT: "json"
+  QDRANT_HOST: "qdrant.deep-genome.svc.cluster.local"
+  QDRANT_HTTP_PORT: "6333"
+  QDRANT_GRPC_PORT: "6334"
+  REDIS_PORT: "6379"
+  POSTGRES_PORT: "5432"
+  OPENSEARCH_PORT: "443"
+  MCP_GATEWAY_URL: "http://mcp-gateway.deep-genome.svc.cluster.local:8007"
+  AGENT_ORCHESTRATOR_URL: "http://agent-orchestrator.deep-genome.svc.cluster.local:8006"
+  AUTH_SERVICE_URL: "http://auth.deep-genome.svc.cluster.local:8001"
+  SEQUENCE_SERVICE_URL: "http://sequence.deep-genome.svc.cluster.local:8002"
+  DATASET_SERVICE_URL: "http://dataset.deep-genome.svc.cluster.local:8008"
+  RAG_SERVICE_URL: "http://rag.deep-genome.svc.cluster.local:8005"
+  CORS_ORIGINS: "https://app.deepgenomeresearch.com"
+  MAX_UPLOAD_SIZE_MB: "500"
+  WORKER_CONCURRENCY: "4"
+  RATE_LIMIT_PER_MINUTE: "60"

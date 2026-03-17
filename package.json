@@ -1,0 +1,23 @@
+{
+  "name": "deep-genome-codex",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI-native bioinformatics SaaS platform by AI.MeD Technologies",
+  "scripts": {
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "test": "turbo test",
+    "lint": "turbo lint",
+    "format": "turbo format",
+    "type-check": "turbo type-check",
+    "clean": "turbo clean"
+  },
+  "devDependencies": {
+    "turbo": "^2.3.0"
+  },
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  }
+}

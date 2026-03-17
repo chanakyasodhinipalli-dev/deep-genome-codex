@@ -1,0 +1,245 @@
+name: Backup Verification
+
+on:
+  schedule:
+    # Every Sunday at 06:00 UTC
+    - cron: "0 6 * * 0"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Environment to verify"
+        required: true
+        default: "staging"
+        type: choice
+        options:
+          - staging
+          - production
+
+permissions:
+  contents: read
+  id-token: write  # Required for OIDC auth to AWS
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  verify-backups:
+    name: Verify Backup Health
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment || 'staging' }}
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_BACKUP_VERIFY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          uv sync --all-packages
+
+      - name: Run backup verification
+        id: verify
+        env:
+          POSTGRES_HOST: ${{ secrets.POSTGRES_HOST }}
+          POSTGRES_PORT: ${{ secrets.POSTGRES_PORT || '5432' }}
+          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          POSTGRES_DB: ${{ secrets.POSTGRES_DB || 'deepgenome' }}
+          QDRANT_URL: ${{ secrets.QDRANT_URL }}
+          ELASTICSEARCH_URL: ${{ secrets.ELASTICSEARCH_URL }}
+          REDIS_HOST: ${{ secrets.REDIS_HOST }}
+          REDIS_PORT: ${{ secrets.REDIS_PORT || '6379' }}
+          REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+          S3_BACKUP_BUCKET: ${{ vars.S3_BACKUP_BUCKET || 'dgr-backups' }}
+          RDS_INSTANCE_ID: ${{ vars.RDS_INSTANCE_ID || 'dgr-staging-postgres' }}
+          ES_SNAPSHOT_REPO: ${{ vars.ES_SNAPSHOT_REPO || 'dgr-s3-snapshots' }}
+          RPO_HOURS: "1"
+          RTO_HOURS: "4"
+        run: |
+          uv run python scripts/backup_verify.py \
+            --output /tmp/backup-verification-report.json
+
+      - name: Generate summary report
+        if: always()
+        env:
+          POSTGRES_HOST: ${{ secrets.POSTGRES_HOST }}
+          POSTGRES_PORT: ${{ secrets.POSTGRES_PORT || '5432' }}
+          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          POSTGRES_DB: ${{ secrets.POSTGRES_DB || 'deepgenome' }}
+          QDRANT_URL: ${{ secrets.QDRANT_URL }}
+          ELASTICSEARCH_URL: ${{ secrets.ELASTICSEARCH_URL }}
+          REDIS_HOST: ${{ secrets.REDIS_HOST }}
+          REDIS_PORT: ${{ secrets.REDIS_PORT || '6379' }}
+          REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+          S3_BACKUP_BUCKET: ${{ vars.S3_BACKUP_BUCKET || 'dgr-backups' }}
+          RDS_INSTANCE_ID: ${{ vars.RDS_INSTANCE_ID || 'dgr-staging-postgres' }}
+          ES_SNAPSHOT_REPO: ${{ vars.ES_SNAPSHOT_REPO || 'dgr-s3-snapshots' }}
+          RPO_HOURS: "1"
+          RTO_HOURS: "4"
+        run: |
+          uv run python scripts/backup_verify.py \
+            --format summary \
+            --output /tmp/backup-summary.txt || true
+          echo "## Backup Verification Summary" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat /tmp/backup-summary.txt >> $GITHUB_STEP_SUMMARY || echo "Summary generation failed" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-verification-report-${{ github.run_id }}
+          path: |
+            /tmp/backup-verification-report.json
+            /tmp/backup-summary.txt
+          retention-days: 90
+
+      - name: Notify Slack on failure
+        if: failure()
+        uses: slackapi/slack-github-action@v1.27.0
+        with:
+          payload: |
+            {
+              "text": ":rotating_light: Backup Verification FAILED",
+              "blocks": [
+                {
+                  "type": "header",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "Backup Verification Failed"
+                  }
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Environment:*\n${{ github.event.inputs.environment || 'staging' }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Run:*\n<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Details>"
+                    }
+                  ]
+                },
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "One or more backup systems failed verification. Immediate attention required.\n\n*RTO Target:* 4 hours | *RPO Target:* 1 hour"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_INCIDENTS }}
+          SLACK_WEBHOOK_TYPE: INCOMING_WEBHOOK
+
+  restore-test:
+    name: Backup Restore Test (Monthly)
+    runs-on: ubuntu-latest
+    # Only run restore tests on manual dispatch or first Sunday of month
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'schedule' && github.run_number % 4 == 1)
+    environment: ${{ github.event.inputs.environment || 'staging' }}
+    timeout-minutes: 60
+    needs: verify-backups
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_BACKUP_VERIFY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          uv sync --all-packages
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Run restore tests
+        env:
+          POSTGRES_HOST: ${{ secrets.POSTGRES_HOST }}
+          POSTGRES_PORT: ${{ secrets.POSTGRES_PORT || '5432' }}
+          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          POSTGRES_DB: ${{ secrets.POSTGRES_DB || 'deepgenome' }}
+          QDRANT_URL: ${{ secrets.QDRANT_URL }}
+          ELASTICSEARCH_URL: ${{ secrets.ELASTICSEARCH_URL }}
+          REDIS_HOST: ${{ secrets.REDIS_HOST }}
+          REDIS_PORT: ${{ secrets.REDIS_PORT || '6379' }}
+          REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+          S3_BACKUP_BUCKET: ${{ vars.S3_BACKUP_BUCKET || 'dgr-backups' }}
+          ES_SNAPSHOT_REPO: ${{ vars.ES_SNAPSHOT_REPO || 'dgr-s3-snapshots' }}
+          RTO_HOURS: "4"
+        run: |
+          uv run python scripts/backup_restore_test.py \
+            --output /tmp/restore-test-report.json
+
+      - name: Upload restore test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: restore-test-report-${{ github.run_id }}
+          path: /tmp/restore-test-report.json
+          retention-days: 90
+
+      - name: Notify Slack on failure
+        if: failure()
+        uses: slackapi/slack-github-action@v1.27.0
+        with:
+          payload: |
+            {
+              "text": ":warning: Backup Restore Test FAILED",
+              "blocks": [
+                {
+                  "type": "header",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "Backup Restore Test Failed"
+                  }
+                },
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "Backup restore verification failed in *${{ github.event.inputs.environment || 'staging' }}*. RTO compliance may be at risk.\n\n<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Details>"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_INCIDENTS }}
+          SLACK_WEBHOOK_TYPE: INCOMING_WEBHOOK

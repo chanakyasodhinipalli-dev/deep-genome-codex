@@ -1,0 +1,34 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: deep-genome
+
+commonLabels:
+  app.kubernetes.io/part-of: deep-genome-codex
+  app.kubernetes.io/managed-by: kustomize
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - deployments/auth.yaml
+  - deployments/sequence.yaml
+  - deployments/dataset.yaml
+  - deployments/rag.yaml
+  - deployments/agent-orchestrator.yaml
+  - deployments/mcp-gateway.yaml
+  - deployments/web.yaml
+  # Phase 4: New services
+  - deployments/genomics.yaml
+  - deployments/protein-design.yaml
+  - deployments/pipeline.yaml
+  - deployments/admin.yaml
+  - deployments/collaboration.yaml
+  - deployments/marketplace.yaml
+  - deployments/hipaa.yaml
+  # Phase 3: Network policies for namespace isolation
+  - network-policies.yaml
+  # Phase 3: KEDA autoscaling
+  - keda/scaledobjects.yaml
+  # Backup CronJobs
+  - qdrant-backup-cronjob.yaml
+  - elasticsearch-snapshot-cronjob.yaml

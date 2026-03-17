@@ -1,0 +1,102 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: SERVICE_NAME
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: SERVICE_NAME
+    app.kubernetes.io/part-of: deep-genome-codex
+    app.kubernetes.io/component: backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: SERVICE_NAME
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: SERVICE_NAME
+        app.kubernetes.io/part-of: deep-genome-codex
+    spec:
+      serviceAccountName: deep-genome-sa
+      containers:
+        - name: SERVICE_NAME
+          image: deep-genome-codex/SERVICE_NAME:latest
+          ports:
+            - containerPort: SERVICE_PORT
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: deep-genome-config
+            - secretRef:
+                name: deep-genome-secrets
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: SERVICE_PORT
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: SERVICE_PORT
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: SERVICE_NAME
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: SERVICE_NAME
+    app.kubernetes.io/part-of: deep-genome-codex
+spec:
+  type: ClusterIP
+  ports:
+    - port: SERVICE_PORT
+      targetPort: SERVICE_PORT
+      protocol: TCP
+      name: http
+  selector:
+    app.kubernetes.io/name: SERVICE_NAME
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: SERVICE_NAME
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: SERVICE_NAME
+    app.kubernetes.io/part-of: deep-genome-codex
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: SERVICE_NAME
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80

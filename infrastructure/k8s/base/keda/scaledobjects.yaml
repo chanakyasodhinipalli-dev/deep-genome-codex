@@ -1,0 +1,1054 @@
+# =============================================================================
+# KEDA ScaledObjects — Deep Genome Research Platform
+# =============================================================================
+# Autoscaling configuration for CPU services, GPU inference, and batch workers.
+# Requires: KEDA operator v2.12+, Prometheus Adapter, Redis.
+# -----------------------------------------------------------------------------
+
+# =============================================================================
+#  CPU NODE POOL — Agent Orchestrator Service
+# =============================================================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: agent-orchestrator-scaledobject
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: agent-orchestrator
+    app.kubernetes.io/part-of: deep-genome-research
+    app.kubernetes.io/managed-by: keda
+    tier: cpu
+spec:
+  scaleTargetRef:
+    name: agent-orchestrator
+    kind: Deployment
+  pollingInterval: 15
+  cooldownPeriod: 60
+  minReplicaCount: 1
+  maxReplicaCount: 15
+  fallback:
+    failureThreshold: 3
+    replicas: 2
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      name: agent-orchestrator-hpa
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 30
+          policies:
+            - type: Pods
+              value: 3
+              periodSeconds: 60
+            - type: Percent
+              value: 50
+              periodSeconds: 60
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 120
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+          selectPolicy: Min
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-server.monitoring.svc.cluster.local:9090
+        metricName: agent_orchestrator_http_queue_depth
+        query: |
+          sum(rate(http_requests_total{service="agent-orchestrator",code=~"2.."}[2m]))
+          / clamp_min(sum(rate(http_requests_handled_total{service="agent-orchestrator"}[2m])), 1)
+        threshold: "5"
+        activationThreshold: "2"
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "70"
+    - type: memory
+      metricType: Utilization
+      metadata:
+        value: "80"
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: agent-orchestrator:task-queue
+        listLength: "10"
+        activationListLength: "3"
+        databaseIndex: "0"
+        enableTLS: "false"
+
+---
+# =============================================================================
+#  CPU NODE POOL — Sequence Analysis Service
+# =============================================================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: sequence-service-scaledobject
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: sequence-service
+    app.kubernetes.io/part-of: deep-genome-research
+    app.kubernetes.io/managed-by: keda
+    tier: cpu
+spec:
+  scaleTargetRef:
+    name: sequence-service
+    kind: Deployment
+  pollingInterval: 15
+  cooldownPeriod: 60
+  minReplicaCount: 1
+  maxReplicaCount: 15
+  fallback:
+    failureThreshold: 3
+    replicas: 2
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      name: sequence-service-hpa
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 30
+          policies:
+            - type: Pods
+              value: 3
+              periodSeconds: 60
+            - type: Percent
+              value: 50
+              periodSeconds: 60
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 120
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+          selectPolicy: Min
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-server.monitoring.svc.cluster.local:9090
+        metricName: sequence_service_http_queue_depth
+        query: |
+          sum(rate(http_requests_total{service="sequence-service",code=~"2.."}[2m]))
+          / clamp_min(sum(rate(http_requests_handled_total{service="sequence-service"}[2m])), 1)
+        threshold: "8"
+        activationThreshold: "3"
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "70"
+    - type: memory
+      metricType: Utilization
+      metadata:
+        value: "80"
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: sequence-service:task-queue
+        listLength: "15"
+        activationListLength: "5"
+        databaseIndex: "0"
+        enableTLS: "false"
+
+---
+# =============================================================================
+#  CPU NODE POOL — Structure Prediction Service (CPU component)
+# =============================================================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: structure-service-scaledobject
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: structure-service
+    app.kubernetes.io/part-of: deep-genome-research
+    app.kubernetes.io/managed-by: keda
+    tier: cpu
+spec:
+  scaleTargetRef:
+    name: structure-service
+    kind: Deployment
+  pollingInterval: 15
+  cooldownPeriod: 60
+  minReplicaCount: 1
+  maxReplicaCount: 15
+  fallback:
+    failureThreshold: 3
+    replicas: 2
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      name: structure-service-hpa
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 30
+          policies:
+            - type: Pods
+              value: 2
+              periodSeconds: 60
+            - type: Percent
+              value: 50
+              periodSeconds: 60
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 120
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+          selectPolicy: Min
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-server.monitoring.svc.cluster.local:9090
+        metricName: structure_service_http_queue_depth
+        query: |
+          sum(rate(http_requests_total{service="structure-service",code=~"2.."}[2m]))
+          / clamp_min(sum(rate(http_requests_handled_total{service="structure-service"}[2m])), 1)
+        threshold: "5"
+        activationThreshold: "2"
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "65"
+    - type: memory
+      metricType: Utilization
+      metadata:
+        value: "80"
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: structure-service:task-queue
+        listLength: "8"
+        activationListLength: "2"
+        databaseIndex: "0"
+        enableTLS: "false"
+
+---
+# =============================================================================
+#  CPU NODE POOL — RAG / Literature Mining Service
+# =============================================================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: rag-service-scaledobject
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: rag-service
+    app.kubernetes.io/part-of: deep-genome-research
+    app.kubernetes.io/managed-by: keda
+    tier: cpu
+spec:
+  scaleTargetRef:
+    name: rag-service
+    kind: Deployment
+  pollingInterval: 15
+  cooldownPeriod: 60
+  minReplicaCount: 1
+  maxReplicaCount: 15
+  fallback:
+    failureThreshold: 3
+    replicas: 2
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      name: rag-service-hpa
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 30
+          policies:
+            - type: Pods
+              value: 3
+              periodSeconds: 60
+            - type: Percent
+              value: 50
+              periodSeconds: 60
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 120
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+          selectPolicy: Min
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-server.monitoring.svc.cluster.local:9090
+        metricName: rag_service_http_queue_depth
+        query: |
+          sum(rate(http_requests_total{service="rag-service",code=~"2.."}[2m]))
+          / clamp_min(sum(rate(http_requests_handled_total{service="rag-service"}[2m])), 1)
+        threshold: "10"
+        activationThreshold: "3"
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "70"
+    - type: memory
+      metricType: Utilization
+      metadata:
+        value: "85"
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: rag-service:task-queue
+        listLength: "20"
+        activationListLength: "5"
+        databaseIndex: "0"
+        enableTLS: "false"
+
+---
+# =============================================================================
+#  CPU NODE POOL — MCP Gateway Service
+# =============================================================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: mcp-gateway-scaledobject
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: mcp-gateway
+    app.kubernetes.io/part-of: deep-genome-research
+    app.kubernetes.io/managed-by: keda
+    tier: cpu
+spec:
+  scaleTargetRef:
+    name: mcp-gateway
+    kind: Deployment
+  pollingInterval: 15
+  cooldownPeriod: 60
+  minReplicaCount: 1
+  maxReplicaCount: 15
+  fallback:
+    failureThreshold: 3
+    replicas: 2
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      name: mcp-gateway-hpa
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 30
+          policies:
+            - type: Pods
+              value: 4
+              periodSeconds: 60
+            - type: Percent
+              value: 75
+              periodSeconds: 60
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 120
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+          selectPolicy: Min
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-server.monitoring.svc.cluster.local:9090
+        metricName: mcp_gateway_http_queue_depth
+        query: |
+          sum(rate(http_requests_total{service="mcp-gateway",code=~"2.."}[2m]))
+          / clamp_min(sum(rate(http_requests_handled_total{service="mcp-gateway"}[2m])), 1)
+        threshold: "15"
+        activationThreshold: "5"
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "70"
+    - type: memory
+      metricType: Utilization
+      metadata:
+        value: "75"
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: mcp-gateway:task-queue
+        listLength: "25"
+        activationListLength: "5"
+        databaseIndex: "0"
+        enableTLS: "false"
+
+---
+# =============================================================================
+#  CPU NODE POOL — Web Frontend Service (Next.js SSR)
+# =============================================================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: web-service-scaledobject
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: web-service
+    app.kubernetes.io/part-of: deep-genome-research
+    app.kubernetes.io/managed-by: keda
+    tier: cpu
+spec:
+  scaleTargetRef:
+    name: web-service
+    kind: Deployment
+  pollingInterval: 15
+  cooldownPeriod: 60
+  minReplicaCount: 1
+  maxReplicaCount: 15
+  fallback:
+    failureThreshold: 3
+    replicas: 2
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      name: web-service-hpa
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 30
+          policies:
+            - type: Pods
+              value: 4
+              periodSeconds: 60
+            - type: Percent
+              value: 100
+              periodSeconds: 60
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 120
+          policies:
+            - type: Pods
+              value: 2
+              periodSeconds: 60
+          selectPolicy: Min
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-server.monitoring.svc.cluster.local:9090
+        metricName: web_service_http_queue_depth
+        query: |
+          sum(rate(http_requests_total{service="web-service",code=~"2.."}[2m]))
+          / clamp_min(sum(rate(http_requests_handled_total{service="web-service"}[2m])), 1)
+        threshold: "20"
+        activationThreshold: "5"
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "75"
+    - type: memory
+      metricType: Utilization
+      metadata:
+        value: "80"
+
+---
+# =============================================================================
+#  CPU NODE POOL — Dataset Service
+# =============================================================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: dataset-service-scaledobject
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: dataset-service
+    app.kubernetes.io/part-of: deep-genome-research
+    app.kubernetes.io/managed-by: keda
+    tier: cpu
+spec:
+  scaleTargetRef:
+    name: dataset-service
+    kind: Deployment
+  pollingInterval: 15
+  cooldownPeriod: 60
+  minReplicaCount: 1
+  maxReplicaCount: 15
+  fallback:
+    failureThreshold: 3
+    replicas: 2
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      name: dataset-service-hpa
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 30
+          policies:
+            - type: Pods
+              value: 3
+              periodSeconds: 60
+            - type: Percent
+              value: 50
+              periodSeconds: 60
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 120
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+          selectPolicy: Min
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-server.monitoring.svc.cluster.local:9090
+        metricName: dataset_service_http_queue_depth
+        query: |
+          sum(rate(http_requests_total{service="dataset-service",code=~"2.."}[2m]))
+          / clamp_min(sum(rate(http_requests_handled_total{service="dataset-service"}[2m])), 1)
+        threshold: "8"
+        activationThreshold: "2"
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "70"
+    - type: memory
+      metricType: Utilization
+      metadata:
+        value: "80"
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: dataset-service:task-queue
+        listLength: "10"
+        activationListLength: "3"
+        databaseIndex: "0"
+        enableTLS: "false"
+
+---
+# =============================================================================
+#  GPU NODE POOL — Triton Inference Server (scale-to-zero capable)
+# =============================================================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: triton-inference-scaledobject
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: triton-inference-server
+    app.kubernetes.io/part-of: deep-genome-research
+    app.kubernetes.io/managed-by: keda
+    tier: gpu
+spec:
+  scaleTargetRef:
+    name: triton-inference-server
+    kind: Deployment
+  pollingInterval: 30
+  cooldownPeriod: 300
+  idleReplicaCount: 0
+  minReplicaCount: 0
+  maxReplicaCount: 4
+  fallback:
+    failureThreshold: 5
+    replicas: 1
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      name: triton-inference-hpa
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 60
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 120
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 180
+          selectPolicy: Min
+  triggers:
+    # Primary trigger: prediction queue length in Redis
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: triton:prediction-queue
+        listLength: "3"
+        activationListLength: "1"
+        databaseIndex: "0"
+        enableTLS: "false"
+    # Secondary trigger: structure prediction requests queued
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: triton:structure-prediction-queue
+        listLength: "2"
+        activationListLength: "1"
+        databaseIndex: "0"
+        enableTLS: "false"
+    # Protein embedding batch requests
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: triton:embedding-queue
+        listLength: "5"
+        activationListLength: "1"
+        databaseIndex: "0"
+        enableTLS: "false"
+    # Prometheus: GPU utilization and inference request rate
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-server.monitoring.svc.cluster.local:9090
+        metricName: triton_gpu_inference_rate
+        query: |
+          sum(rate(nv_inference_request_success{pod=~"triton-inference-server.*"}[5m]))
+        threshold: "50"
+        activationThreshold: "1"
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-server.monitoring.svc.cluster.local:9090
+        metricName: triton_gpu_utilization
+        query: |
+          avg(DCGM_FI_DEV_GPU_UTIL{pod=~"triton-inference-server.*"})
+        threshold: "75"
+        activationThreshold: "0"
+
+---
+# =============================================================================
+#  SPOT/PREEMPTIBLE — Celery Workers (batch bioinformatics workloads)
+# =============================================================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: celery-worker-blast-scaledobject
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: celery-worker-blast
+    app.kubernetes.io/part-of: deep-genome-research
+    app.kubernetes.io/managed-by: keda
+    tier: spot-batch
+spec:
+  scaleTargetRef:
+    name: celery-worker-blast
+    kind: Deployment
+  pollingInterval: 15
+  cooldownPeriod: 60
+  minReplicaCount: 1
+  maxReplicaCount: 10
+  fallback:
+    failureThreshold: 3
+    replicas: 2
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      name: celery-worker-blast-hpa
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 30
+          policies:
+            - type: Pods
+              value: 3
+              periodSeconds: 60
+            - type: Percent
+              value: 100
+              periodSeconds: 60
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 120
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+          selectPolicy: Min
+  triggers:
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: celery:blast-queue
+        listLength: "5"
+        activationListLength: "1"
+        databaseIndex: "0"
+        enableTLS: "false"
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "75"
+    - type: memory
+      metricType: Utilization
+      metadata:
+        value: "80"
+
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: celery-worker-alignment-scaledobject
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: celery-worker-alignment
+    app.kubernetes.io/part-of: deep-genome-research
+    app.kubernetes.io/managed-by: keda
+    tier: spot-batch
+spec:
+  scaleTargetRef:
+    name: celery-worker-alignment
+    kind: Deployment
+  pollingInterval: 15
+  cooldownPeriod: 60
+  minReplicaCount: 1
+  maxReplicaCount: 10
+  fallback:
+    failureThreshold: 3
+    replicas: 2
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      name: celery-worker-alignment-hpa
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 30
+          policies:
+            - type: Pods
+              value: 3
+              periodSeconds: 60
+            - type: Percent
+              value: 100
+              periodSeconds: 60
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 120
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+          selectPolicy: Min
+  triggers:
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: celery:alignment-queue
+        listLength: "5"
+        activationListLength: "1"
+        databaseIndex: "0"
+        enableTLS: "false"
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "75"
+    - type: memory
+      metricType: Utilization
+      metadata:
+        value: "80"
+
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: celery-worker-variant-scaledobject
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: celery-worker-variant
+    app.kubernetes.io/part-of: deep-genome-research
+    app.kubernetes.io/managed-by: keda
+    tier: spot-batch
+spec:
+  scaleTargetRef:
+    name: celery-worker-variant
+    kind: Deployment
+  pollingInterval: 15
+  cooldownPeriod: 60
+  minReplicaCount: 1
+  maxReplicaCount: 10
+  fallback:
+    failureThreshold: 3
+    replicas: 2
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      name: celery-worker-variant-hpa
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 30
+          policies:
+            - type: Pods
+              value: 3
+              periodSeconds: 60
+            - type: Percent
+              value: 100
+              periodSeconds: 60
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 120
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+          selectPolicy: Min
+  triggers:
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: celery:variant-effect-queue
+        listLength: "5"
+        activationListLength: "1"
+        databaseIndex: "0"
+        enableTLS: "false"
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "75"
+    - type: memory
+      metricType: Utilization
+      metadata:
+        value: "80"
+
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: celery-worker-pathway-scaledobject
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: celery-worker-pathway
+    app.kubernetes.io/part-of: deep-genome-research
+    app.kubernetes.io/managed-by: keda
+    tier: spot-batch
+spec:
+  scaleTargetRef:
+    name: celery-worker-pathway
+    kind: Deployment
+  pollingInterval: 15
+  cooldownPeriod: 60
+  minReplicaCount: 1
+  maxReplicaCount: 10
+  fallback:
+    failureThreshold: 3
+    replicas: 2
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      name: celery-worker-pathway-hpa
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 30
+          policies:
+            - type: Pods
+              value: 3
+              periodSeconds: 60
+            - type: Percent
+              value: 100
+              periodSeconds: 60
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 120
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+          selectPolicy: Min
+  triggers:
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: celery:pathway-queue
+        listLength: "5"
+        activationListLength: "1"
+        databaseIndex: "0"
+        enableTLS: "false"
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "75"
+    - type: memory
+      metricType: Utilization
+      metadata:
+        value: "80"
+
+---
+# =============================================================================
+#  GPU NODE POOL — Embedding Service (ESM-2 / DNABERT-2, scale-to-zero)
+# =============================================================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: embedding-service-gpu-scaledobject
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: embedding-service
+    app.kubernetes.io/part-of: deep-genome-research
+    app.kubernetes.io/managed-by: keda
+    tier: gpu
+spec:
+  scaleTargetRef:
+    name: embedding-service
+    kind: Deployment
+  pollingInterval: 30
+  cooldownPeriod: 300
+  idleReplicaCount: 0
+  minReplicaCount: 0
+  maxReplicaCount: 4
+  fallback:
+    failureThreshold: 5
+    replicas: 1
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      name: embedding-service-gpu-hpa
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 60
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 120
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 180
+          selectPolicy: Min
+  triggers:
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: embedding-service:batch-queue
+        listLength: "5"
+        activationListLength: "1"
+        databaseIndex: "0"
+        enableTLS: "false"
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: triton:embedding-queue
+        listLength: "3"
+        activationListLength: "1"
+        databaseIndex: "0"
+        enableTLS: "false"
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-server.monitoring.svc.cluster.local:9090
+        metricName: embedding_service_request_rate
+        query: |
+          sum(rate(http_requests_total{service="embedding-service"}[5m]))
+        threshold: "10"
+        activationThreshold: "1"
+
+---
+# =============================================================================
+#  GPU NODE POOL — Structure Prediction GPU Workers (scale-to-zero)
+# =============================================================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: structure-prediction-gpu-scaledobject
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: structure-prediction-gpu
+    app.kubernetes.io/part-of: deep-genome-research
+    app.kubernetes.io/managed-by: keda
+    tier: gpu
+spec:
+  scaleTargetRef:
+    name: structure-prediction-gpu
+    kind: Deployment
+  pollingInterval: 30
+  cooldownPeriod: 600
+  idleReplicaCount: 0
+  minReplicaCount: 0
+  maxReplicaCount: 3
+  fallback:
+    failureThreshold: 5
+    replicas: 1
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      name: structure-prediction-gpu-hpa
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 120
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 180
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 600
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 300
+          selectPolicy: Min
+  triggers:
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: triton:structure-prediction-queue
+        listLength: "1"
+        activationListLength: "1"
+        databaseIndex: "0"
+        enableTLS: "false"
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-server.monitoring.svc.cluster.local:9090
+        metricName: structure_prediction_gpu_queue
+        query: |
+          sum(rate(http_requests_total{service="structure-service",path="/api/v1/predict"}[5m]))
+        threshold: "2"
+        activationThreshold: "1"
+
+---
+# =============================================================================
+#  GPU NODE POOL — Variant Effect Prediction (AlphaMissense/EVE, scale-to-zero)
+# =============================================================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: variant-effect-gpu-scaledobject
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: variant-effect-gpu
+    app.kubernetes.io/part-of: deep-genome-research
+    app.kubernetes.io/managed-by: keda
+    tier: gpu
+spec:
+  scaleTargetRef:
+    name: variant-effect-gpu
+    kind: Deployment
+  pollingInterval: 30
+  cooldownPeriod: 300
+  idleReplicaCount: 0
+  minReplicaCount: 0
+  maxReplicaCount: 2
+  fallback:
+    failureThreshold: 5
+    replicas: 1
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      name: variant-effect-gpu-hpa
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 60
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 120
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 180
+          selectPolicy: Min
+  triggers:
+    - type: redis
+      metadata:
+        address: redis-master.deep-genome.svc.cluster.local:6379
+        listName: variant-effect:prediction-queue
+        listLength: "3"
+        activationListLength: "1"
+        databaseIndex: "0"
+        enableTLS: "false"
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-server.monitoring.svc.cluster.local:9090
+        metricName: variant_effect_request_rate
+        query: |
+          sum(rate(http_requests_total{service="variant-effect-service"}[5m]))
+        threshold: "5"
+        activationThreshold: "1"

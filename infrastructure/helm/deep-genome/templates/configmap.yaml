@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "deep-genome.fullname" . }}-config
+  namespace: {{ include "deep-genome.namespace" . }}
+  labels:
+    {{- include "deep-genome.labels" . | nindent 4 }}
+data:
+  DATABASE_URL: {{ include "deep-genome.databaseUrl" . | quote }}
+  REDIS_URL: {{ include "deep-genome.redisUrl" . | quote }}
+  QDRANT_URL: {{ include "deep-genome.qdrantUrl" . | quote }}
+  ELASTICSEARCH_URL: {{ include "deep-genome.elasticsearchUrl" . | quote }}
+  S3_BUCKET_DATASETS: {{ .Values.storage.datasets.bucket | quote }}
+  S3_BUCKET_REPORTS: {{ .Values.storage.reports.bucket | quote }}
+  S3_BUCKET_MODELS: {{ .Values.storage.models.bucket | quote }}
+  S3_REGION: {{ .Values.storage.datasets.region | quote }}
+  ENVIRONMENT: production
+  LOG_LEVEL: INFO
+  {{- if .Values.hipaa.enabled }}
+  HIPAA_MODE_ENABLED: "true"
+  HIPAA_AUDIT_LOG_BUCKET: {{ .Values.storage.hipaaAudit.bucket | quote }}
+  {{- if .Values.hipaa.customerManagedKeyArn }}
+  CUSTOMER_MANAGED_KEY_ARN: {{ .Values.hipaa.customerManagedKeyArn | quote }}
+  {{- end }}
+  {{- if .Values.hipaa.baaTemplateS3Key }}
+  BAA_TEMPLATE_S3_KEY: {{ .Values.hipaa.baaTemplateS3Key | quote }}
+  {{- end }}
+  {{- else }}
+  HIPAA_MODE_ENABLED: "false"
+  {{- end }}
+  {{- if .Values.monitoring.prometheus.enabled }}
+  PROMETHEUS_ENABLED: "true"
+  {{- end }}
+  {{- if .Values.gpu.enabled }}
+  GPU_ENABLED: "true"
+  GPU_RUNTIME_CLASS: {{ .Values.gpu.runtimeClassName | quote }}
+  {{- end }}

@@ -1,0 +1,251 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: triton-inference-enterprise
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: triton-inference-enterprise
+    app.kubernetes.io/part-of: deep-genome-codex
+    app.kubernetes.io/component: gpu-inference
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: triton-inference-enterprise
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: triton-inference-enterprise
+        app.kubernetes.io/part-of: deep-genome-codex
+        app.kubernetes.io/component: gpu-inference
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8002"
+        prometheus.io/path: /metrics
+    spec:
+      serviceAccountName: deep-genome-sa
+      terminationGracePeriodSeconds: 120
+      nodeSelector:
+        node-type: gpu-enterprise
+        gpu.model: h100
+      tolerations:
+        - key: nvidia.com/gpu-enterprise
+          operator: Equal
+          value: present
+          effect: NoSchedule
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      initContainers:
+        - name: model-loader
+          image: deep-genome-codex/model-loader:latest
+          command:
+            - /bin/sh
+            - -c
+            - |
+              echo "Syncing model repository from EFS..."
+              cp -r /efs-models/* /models/ 2>/dev/null || true
+              echo "Model sync complete."
+          volumeMounts:
+            - name: model-repository
+              mountPath: /models
+            - name: efs-models
+              mountPath: /efs-models
+              readOnly: true
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+      containers:
+        - name: triton-server
+          image: nvcr.io/nvidia/tritonserver:24.09-py3
+          ports:
+            - containerPort: 8000
+              protocol: TCP
+              name: http
+            - containerPort: 8001
+              protocol: TCP
+              name: grpc
+            - containerPort: 8002
+              protocol: TCP
+              name: metrics
+          args:
+            - tritonserver
+            - --model-repository=/models
+            - --model-control-mode=poll
+            - --repository-poll-secs=30
+            - --strict-model-config=false
+            - --log-verbose=0
+            - --log-info=true
+            - --log-warning=true
+            - --log-error=true
+            - --exit-on-error=false
+            - --rate-limit=execution_count
+            - --rate-limit-resource=R1:4:0
+            - --backend-config=python,shm-default-byte-size=67108864
+            - --http-thread-count=16
+            - --grpc-infer-allocation-pool-size=16
+            - --pinned-memory-pool-byte-size=268435456
+            - --cuda-memory-pool-byte-size=0:2147483648
+            - --response-cache-byte-size=536870912
+          env:
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: "all"
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: "compute,utility"
+            - name: LD_PRELOAD
+              value: ""
+            - name: TRITON_SERVER_CPU_ONLY
+              value: "0"
+          livenessProbe:
+            httpGet:
+              path: /v2/health/live
+              port: 8000
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          readinessProbe:
+            httpGet:
+              path: /v2/health/ready
+              port: 8000
+            initialDelaySeconds: 45
+            periodSeconds: 15
+            timeoutSeconds: 10
+            failureThreshold: 5
+          startupProbe:
+            httpGet:
+              path: /v2/health/ready
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests:
+              cpu: "4"
+              memory: 32Gi
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "16"
+              memory: 128Gi
+              nvidia.com/gpu: "1"
+          volumeMounts:
+            - name: model-repository
+              mountPath: /models
+            - name: shm
+              mountPath: /dev/shm
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: model-repository
+          emptyDir:
+            sizeLimit: 100Gi
+        - name: efs-models
+          persistentVolumeClaim:
+            claimName: efs-shared-models-pvc
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: triton-inference-enterprise
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: triton-inference-enterprise
+    app.kubernetes.io/part-of: deep-genome-codex
+    app.kubernetes.io/component: gpu-inference
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8000
+      targetPort: 8000
+      protocol: TCP
+      name: http
+    - port: 8001
+      targetPort: 8001
+      protocol: TCP
+      name: grpc
+    - port: 8002
+      targetPort: 8002
+      protocol: TCP
+      name: metrics
+  selector:
+    app.kubernetes.io/name: triton-inference-enterprise
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: triton-enterprise-sa
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: triton-inference-enterprise
+    app.kubernetes.io/part-of: deep-genome-codex
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: efs-shared-models-pvc
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: triton-inference-enterprise
+    app.kubernetes.io/part-of: deep-genome-codex
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: efs-sc
+  resources:
+    requests:
+      storage: 500Gi
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: triton-inference-enterprise
+  namespace: deep-genome
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: triton-inference-enterprise
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 75
+    - type: Pods
+      pods:
+        metric:
+          name: triton_queue_size
+        target:
+          type: AverageValue
+          averageValue: "5"

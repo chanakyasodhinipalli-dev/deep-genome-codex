@@ -1,0 +1,167 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: federated-learning
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: federated-learning
+    app.kubernetes.io/part-of: deep-genome-codex
+    app.kubernetes.io/component: backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: federated-learning
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: federated-learning
+        app.kubernetes.io/part-of: deep-genome-codex
+        app.kubernetes.io/component: backend
+    spec:
+      serviceAccountName: deep-genome-sa
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: federated-learning
+          image: deep-genome-codex/federated-learning:latest
+          ports:
+            - containerPort: 8021
+              protocol: TCP
+              name: http
+            - containerPort: 8421
+              protocol: TCP
+              name: grpc
+          envFrom:
+            - configMapRef:
+                name: deep-genome-config
+            - secretRef:
+                name: deep-genome-secrets
+          env:
+            - name: SERVICE_NAME
+              value: federated-learning
+            - name: SERVICE_PORT
+              value: "8021"
+            - name: GRPC_PORT
+              value: "8421"
+            - name: FL_AGGREGATION_STRATEGY
+              value: "federated-averaging"
+            - name: FL_MIN_PARTICIPANTS
+              value: "3"
+            - name: FL_ROUND_TIMEOUT_SECONDS
+              value: "3600"
+            - name: FL_DIFFERENTIAL_PRIVACY_ENABLED
+              value: "true"
+            - name: FL_NOISE_MULTIPLIER
+              value: "1.1"
+            - name: FL_MAX_GRAD_NORM
+              value: "1.0"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8021
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8021
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+          securityContext:
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+              readOnly: false
+            - name: model-cache
+              mountPath: /app/.cache
+              readOnly: false
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 128Mi
+        - name: model-cache
+          emptyDir:
+            sizeLimit: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: federated-learning
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: federated-learning
+    app.kubernetes.io/part-of: deep-genome-codex
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8021
+      targetPort: 8021
+      protocol: TCP
+      name: http
+    - port: 8421
+      targetPort: 8421
+      protocol: TCP
+      name: grpc
+  selector:
+    app.kubernetes.io/name: federated-learning
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: federated-learning-sa
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: federated-learning
+    app.kubernetes.io/part-of: deep-genome-codex
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: federated-learning
+  namespace: deep-genome
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: federated-learning
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80

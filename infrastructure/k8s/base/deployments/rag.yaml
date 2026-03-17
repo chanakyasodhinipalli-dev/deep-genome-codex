@@ -1,0 +1,115 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: rag
+    app.kubernetes.io/part-of: deep-genome-codex
+    app.kubernetes.io/component: backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rag
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rag
+        app.kubernetes.io/part-of: deep-genome-codex
+        app.kubernetes.io/component: backend
+    spec:
+      serviceAccountName: deep-genome-sa
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: rag
+          image: deep-genome-codex/rag:latest
+          ports:
+            - containerPort: 8005
+              protocol: TCP
+              name: http
+          envFrom:
+            - configMapRef:
+                name: deep-genome-config
+            - secretRef:
+                name: deep-genome-secrets
+          env:
+            - name: SERVICE_NAME
+              value: rag
+            - name: SERVICE_PORT
+              value: "8005"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8005
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8005
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          securityContext:
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rag
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: rag
+    app.kubernetes.io/part-of: deep-genome-codex
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8005
+      targetPort: 8005
+      protocol: TCP
+      name: http
+  selector:
+    app.kubernetes.io/name: rag
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: rag
+  namespace: deep-genome
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: rag
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80

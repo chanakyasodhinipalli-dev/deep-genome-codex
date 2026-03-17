@@ -1,0 +1,67 @@
+# Architecture Overview
+
+## System Architecture
+
+Deep Genome Research follows a microservices architecture with AI agent orchestration at its core.
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                     Next.js Frontend                         │
+│  Dashboard │ Sequence Workbench │ Chatbot │ Structure Viewer │
+└──────────────────────┬──────────────────────────────────────┘
+                       │ HTTPS
+┌──────────────────────▼──────────────────────────────────────┐
+│                  API Gateway (Traefik)                        │
+│              Rate Limiting │ CORS │ TLS │ Routing            │
+└──────────────────────┬──────────────────────────────────────┘
+                       │
+    ┌──────────────────┼──────────────────────┐
+    │                  │                      │
+┌───▼───┐  ┌──────────▼──────────┐  ┌────────▼────────┐
+│ Auth  │  │ Domain Services     │  │ Agent            │
+│Service│  │ (Sequence, Dataset, │  │ Orchestrator     │
+│       │  │  Structure, RAG,    │  │ (LangGraph)      │
+│       │  │  Pathway, Report,   │  │                  │
+│       │  │  Notification)      │  │ 7 Specialized    │
+│       │  │                     │  │ Agents           │
+└───┬───┘  └──────────┬──────────┘  └────────┬────────┘
+    │                 │                       │
+    │    ┌────────────▼────────────┐   ┌──────▼──────┐
+    │    │    Data Layer           │   │ MCP Gateway  │
+    │    │ PostgreSQL │ Qdrant     │   │             │
+    │    │ Redis │ Elasticsearch   │   └──────┬──────┘
+    │    │ S3 (MinIO)             │          │
+    │    └────────────────────────┘   ┌──────▼──────┐
+    │                                 │ MCP Servers  │
+    │                                 │ BLAST│KEGG   │
+    │                                 │ PubMed│Chai-1│
+    │                                 │ ClinVar│Vault│
+    └─────────────────────────────────┴─────────────┘
+```
+
+## Data Flow
+
+1. User submits a research question via the frontend
+2. Request routes through Traefik API Gateway to the appropriate service
+3. For complex queries, the Agent Orchestrator creates a research plan
+4. Specialized agents execute steps, calling MCP servers for tool access
+5. Results are synthesized with Claude and returned with citations
+6. All data access is tenant-isolated via PostgreSQL RLS
+
+## Multi-Tenancy
+
+Every data table uses Row-Level Security (RLS) policies:
+- `org_id` column on all tenant-scoped tables
+- PostgreSQL session variable `app.current_org` set per request
+- RLS policies filter queries automatically
+- Application-level checks as defense in depth
+
+## Key Design Decisions
+
+| Decision | Rationale |
+|----------|-----------|
+| FastAPI over Django | Async-first, auto-generated OpenAPI, Pydantic integration |
+| LangGraph over LangChain agents | Stateful graphs with checkpointing, better control flow |
+| Qdrant over Pinecone | Self-hosted, no vendor lock-in, payload filtering for tenancy |
+| MCP protocol | Standardized tool interface, composable, auditable |
+| Traefik over Kong | Simpler config, native Docker/K8s integration, lighter weight |

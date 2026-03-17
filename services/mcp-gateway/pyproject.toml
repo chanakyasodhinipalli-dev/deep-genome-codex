@@ -1,0 +1,13 @@
+[project]
+name = "dgr-mcp-gateway-service"
+version = "0.1.0"
+description = "MCP gateway for routing agent tool calls to MCP servers"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+dependencies = [
+    "deep-genome-codex",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

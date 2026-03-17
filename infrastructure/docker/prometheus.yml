@@ -1,0 +1,120 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerting-rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: "traefik"
+    static_configs:
+      - targets: ["traefik:8080"]
+
+  - job_name: "auth-service"
+    static_configs:
+      - targets: ["host.docker.internal:8001"]
+    metrics_path: /metrics
+
+  - job_name: "sequence-service"
+    static_configs:
+      - targets: ["host.docker.internal:8002"]
+    metrics_path: /metrics
+
+  - job_name: "structure-service"
+    static_configs:
+      - targets: ["host.docker.internal:8003"]
+    metrics_path: /metrics
+
+  - job_name: "pathway-service"
+    static_configs:
+      - targets: ["host.docker.internal:8004"]
+    metrics_path: /metrics
+
+  - job_name: "rag-service"
+    static_configs:
+      - targets: ["host.docker.internal:8005"]
+    metrics_path: /metrics
+
+  - job_name: "agent-orchestrator"
+    static_configs:
+      - targets: ["host.docker.internal:8006"]
+    metrics_path: /metrics
+
+  - job_name: "mcp-gateway"
+    static_configs:
+      - targets: ["host.docker.internal:8007"]
+    metrics_path: /metrics
+
+  - job_name: "dataset-service"
+    static_configs:
+      - targets: ["host.docker.internal:8008"]
+    metrics_path: /metrics
+
+  - job_name: "report-service"
+    static_configs:
+      - targets: ["host.docker.internal:8009"]
+    metrics_path: /metrics
+
+  - job_name: "notification-service"
+    static_configs:
+      - targets: ["host.docker.internal:8010"]
+    metrics_path: /metrics
+
+  - job_name: "embedding-service"
+    static_configs:
+      - targets: ["host.docker.internal:8011"]
+    metrics_path: /metrics
+
+  - job_name: "genomics-service"
+    static_configs:
+      - targets: ["host.docker.internal:8012"]
+    metrics_path: /metrics
+
+  - job_name: "protein-design-service"
+    static_configs:
+      - targets: ["host.docker.internal:8013"]
+    metrics_path: /metrics
+
+  - job_name: "pipeline-service"
+    static_configs:
+      - targets: ["host.docker.internal:8014"]
+    metrics_path: /metrics
+
+  - job_name: "admin-service"
+    static_configs:
+      - targets: ["host.docker.internal:8015"]
+    metrics_path: /metrics
+
+  - job_name: "collaboration-service"
+    static_configs:
+      - targets: ["host.docker.internal:8016"]
+    metrics_path: /metrics
+
+  - job_name: "marketplace-service"
+    static_configs:
+      - targets: ["host.docker.internal:8017"]
+    metrics_path: /metrics
+
+  - job_name: "hipaa-service"
+    static_configs:
+      - targets: ["host.docker.internal:8018"]
+    metrics_path: /metrics
+
+  - job_name: "billing-service"
+    static_configs:
+      - targets: ["host.docker.internal:8019"]
+    metrics_path: /metrics
+
+  - job_name: "alertmanager"
+    static_configs:
+      - targets: ["alertmanager:9093"]
+    metrics_path: /metrics

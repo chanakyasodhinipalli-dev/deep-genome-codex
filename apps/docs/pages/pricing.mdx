@@ -1,0 +1,149 @@
+# Pricing
+
+Deep Genome Research offers flexible pricing designed for researchers at every scale -- from individual academics to large pharmaceutical enterprises.
+
+## Plans
+
+### Academic (Free)
+
+For individual researchers and students at accredited academic institutions.
+
+- **Cost:** $0 / month
+- **AI Credits:** 500 / month (non-rollover)
+- **Storage:** 10 GB
+- **Projects:** 5 active
+- **Users:** 1
+- **Features:**
+  - All 7 AI agents (rate-limited)
+  - BLAST, alignment, motif scanning
+  - Single structure prediction per day
+  - Basic pathway analysis
+  - PubMed literature search
+  - Community support via GitHub Discussions
+
+Academic access requires verification with a `.edu` or institutional email address. See the [academic access guide](/guides/academic-access) for details.
+
+### Starter ($99/month)
+
+For small research teams and biotech startups getting started with AI-powered bioinformatics.
+
+- **AI Credits:** 5,000 / month (unused credits roll over for 1 month)
+- **Storage:** 100 GB
+- **Projects:** 25 active
+- **Users:** Up to 5
+- **Features:**
+  - All 7 AI agents (standard rate limits)
+  - Unlimited BLAST and alignment
+  - Up to 10 structure predictions per day
+  - Full pathway analysis with KEGG and Reactome
+  - Literature mining with RAG
+  - Variant effect prediction
+  - Report generation (5 per month)
+  - Email support (48-hour SLA)
+
+### Professional ($499/month)
+
+For established research groups and mid-size biotech companies running production workloads.
+
+- **AI Credits:** 25,000 / month (unused credits roll over for 3 months)
+- **Storage:** 1 TB
+- **Projects:** Unlimited
+- **Users:** Up to 25
+- **Features:**
+  - All Starter features, plus:
+  - Priority AI agent access (2x throughput)
+  - Unlimited structure predictions
+  - Nextflow pipeline execution
+  - Multi-omics integration
+  - Comparative genomics
+  - Protein design (ESM-3)
+  - API access with 1,000 req/min
+  - Webhooks and integrations
+  - Shared workspaces and collaboration
+  - Priority email support (24-hour SLA)
+
+### Enterprise (Custom)
+
+For pharmaceutical companies, large research institutions, and organisations with compliance requirements.
+
+- **AI Credits:** Custom volume
+- **Storage:** Unlimited
+- **Projects:** Unlimited
+- **Users:** Unlimited
+- **Features:**
+  - All Professional features, plus:
+  - Dedicated GPU compute allocation
+  - HIPAA compliance and BAA
+  - SOC 2 Type II attestation
+  - Customer-managed encryption keys (CMK)
+  - Single sign-on (SAML/OIDC)
+  - Dedicated VPC deployment option
+  - Custom data retention policies
+  - Audit logging and compliance reports
+  - 99.99% SLA
+  - Dedicated customer success manager
+  - On-call support (4-hour SLA)
+  - Custom model fine-tuning
+
+[Contact sales](/contact?type=demo) for Enterprise pricing.
+
+## AI Credits
+
+AI credits are the unit of consumption for compute-intensive operations on the platform. Different operations consume different amounts of credits:
+
+| Operation | Credits |
+|-----------|---------|
+| BLAST search | 1 |
+| Multiple sequence alignment | 2 |
+| Motif scanning | 1 |
+| Structure prediction (ESMFold) | 10 |
+| Structure prediction (Chai-1) | 25 |
+| Structure prediction (Boltz-2) | 25 |
+| Variant effect prediction | 5 |
+| Pathway analysis | 3 |
+| Literature search (RAG) | 2 |
+| Report generation | 15 |
+| Protein design (per candidate) | 20 |
+| Comparative genomics | 10 |
+| Multi-omics integration | 15 |
+| Nextflow pipeline (per CPU-hour) | 5 |
+
+### Purchasing Additional Credits
+
+All paid plans can purchase additional credit packs:
+
+| Pack | Credits | Price | Per-Credit |
+|------|---------|-------|------------|
+| Small | 5,000 | $49 | $0.0098 |
+| Medium | 25,000 | $199 | $0.00796 |
+| Large | 100,000 | $699 | $0.00699 |
+| Enterprise | 500,000+ | Custom | Volume discount |
+
+Purchased credits never expire and carry over across billing periods.
+
+## Billing
+
+- All plans are billed monthly. Annual billing is available at a 20% discount.
+- Payment is processed via Stripe. We accept all major credit cards and ACH bank transfers for Enterprise.
+- Invoices are generated on the first of each month.
+- Plan changes take effect immediately. Upgrades are prorated; downgrades take effect at the next billing cycle.
+- See the [Billing API documentation](/api/billing) for programmatic billing management.
+
+## AWS Marketplace
+
+Deep Genome Research is available on AWS Marketplace for consolidated billing and procurement.
+See the [AWS Marketplace guide](/guides/aws-marketplace) for subscription details.
+
+## FAQ
+
+**Can I try the platform before committing?**
+Yes. The Academic plan is free forever for verified researchers. Starter plans include a 14-day free trial with full credit allocation.
+
+**What happens when I run out of credits?**
+Your account remains active, but compute-intensive operations are paused until credits reset at the start of your next billing period or you purchase additional credits.
+
+**Do you offer discounts for non-profits?**
+Yes. Registered non-profit research organisations receive 50% off Starter and Professional plans. Contact us for details.
+
+**Is there a self-hosted option?**
+Enterprise customers can deploy Deep Genome Research in their own AWS VPC. This includes all platform features with data residency guarantees. Contact sales for details.

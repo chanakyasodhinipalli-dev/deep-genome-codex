@@ -1,0 +1,18 @@
+apiVersion: v2
+name: deep-genome-research
+description: AI-native bioinformatics platform - customer VPC deployment
+version: 0.4.0
+appVersion: "0.4.0"
+type: application
+maintainers:
+  - name: AI.MeD Technologies
+    email: engineering@aimed.ai
+keywords:
+  - bioinformatics
+  - genomics
+  - ai
+  - mcp
+  - langraph
+home: https://deepgenome.research
+sources:
+  - https://github.com/aimed-ai/deep-genome-codex

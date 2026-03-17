@@ -1,0 +1,135 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: structure
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: structure
+    app.kubernetes.io/part-of: deep-genome-codex
+    app.kubernetes.io/component: backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: structure
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: structure
+        app.kubernetes.io/part-of: deep-genome-codex
+        app.kubernetes.io/component: backend
+    spec:
+      serviceAccountName: deep-genome-sa
+      terminationGracePeriodSeconds: 60
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      nodeSelector:
+        node.kubernetes.io/gpu: "true"
+      containers:
+        - name: structure
+          image: deep-genome-codex/structure:latest
+          ports:
+            - containerPort: 8003
+              protocol: TCP
+              name: http
+          envFrom:
+            - configMapRef:
+                name: deep-genome-config
+            - secretRef:
+                name: deep-genome-secrets
+          env:
+            - name: SERVICE_NAME
+              value: structure
+            - name: SERVICE_PORT
+              value: "8003"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8003
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8003
+            initialDelaySeconds: 25
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: "1"
+              memory: 4Gi
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "4"
+              memory: 16Gi
+              nvidia.com/gpu: "1"
+          securityContext:
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: model-cache
+              mountPath: /app/.cache
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: model-cache
+          emptyDir:
+            sizeLimit: 20Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: structure
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: structure
+    app.kubernetes.io/part-of: deep-genome-codex
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8003
+      targetPort: 8003
+      protocol: TCP
+      name: http
+  selector:
+    app.kubernetes.io/name: structure
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: structure
+  namespace: deep-genome
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: structure
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 75

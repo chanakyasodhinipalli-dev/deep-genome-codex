@@ -1,0 +1,252 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Elasticsearch Nightly Snapshot CronJob
+#
+# Registers an S3 snapshot repository, creates a date-based snapshot of all
+# indices, and cleans up snapshots older than 30 days.
+#
+# Schedule: Every day at 03:00 UTC
+# ─────────────────────────────────────────────────────────────────────────────
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: elasticsearch-backup-sa
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: elasticsearch-backup
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/part-of: deep-genome
+  annotations:
+    eks.amazonaws.com/role-arn: "${ELASTICSEARCH_BACKUP_ROLE_ARN}"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: elasticsearch-backup
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: elasticsearch-backup
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/part-of: deep-genome
+  annotations:
+    description: "Nightly Elasticsearch snapshot to S3"
+    backup.deepgenome.ai/rpo: "24h"
+    backup.deepgenome.ai/retention: "30d"
+spec:
+  schedule: "0 3 * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 7
+  failedJobsHistoryLimit: 5
+  startingDeadlineSeconds: 600
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: elasticsearch-backup
+        app.kubernetes.io/component: backup
+      annotations:
+        backup.deepgenome.ai/type: "elasticsearch-snapshot"
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 7200
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: elasticsearch-backup
+            app.kubernetes.io/component: backup
+          annotations:
+            prometheus.io/scrape: "false"
+        spec:
+          serviceAccountName: elasticsearch-backup-sa
+          restartPolicy: OnFailure
+          terminationGracePeriodSeconds: 60
+          containers:
+            - name: elasticsearch-backup
+              image: curlimages/curl:8.5.0
+              resources:
+                requests:
+                  memory: "64Mi"
+                  cpu: "50m"
+                limits:
+                  memory: "128Mi"
+                  cpu: "200m"
+              env:
+                - name: ELASTICSEARCH_URL
+                  valueFrom:
+                    configMapKeyRef:
+                      name: deep-genome-config
+                      key: ELASTICSEARCH_URL
+                - name: S3_BACKUP_BUCKET
+                  valueFrom:
+                    configMapKeyRef:
+                      name: deep-genome-config
+                      key: S3_BACKUP_BUCKET
+                - name: S3_BACKUP_REGION
+                  valueFrom:
+                    configMapKeyRef:
+                      name: deep-genome-config
+                      key: AWS_REGION
+                - name: RETENTION_DAYS
+                  value: "30"
+                - name: REPO_NAME
+                  value: "dgr-s3-snapshots"
+              command:
+                - /bin/sh
+                - -euo
+                - pipefail
+                - -c
+                - |
+                  set -euo pipefail
+
+                  ES_URL="${ELASTICSEARCH_URL:-http://elasticsearch:9200}"
+                  S3_BUCKET="${S3_BACKUP_BUCKET:-dgr-backups}"
+                  S3_REGION="${S3_BACKUP_REGION:-us-east-1}"
+                  S3_BASE_PATH="elasticsearch-snapshots"
+                  REPO="${REPO_NAME:-dgr-s3-snapshots}"
+                  RETENTION_DAYS="${RETENTION_DAYS:-30}"
+                  TIMESTAMP=$(date -u +"%Y%m%d-%H%M%S")
+                  SNAPSHOT_NAME="snapshot-${TIMESTAMP}"
+
+                  echo "============================================"
+                  echo "Elasticsearch Backup Job — ${TIMESTAMP}"
+                  echo "Elasticsearch: ${ES_URL}"
+                  echo "Repository:    ${REPO}"
+                  echo "Snapshot:      ${SNAPSHOT_NAME}"
+                  echo "S3 Bucket:     s3://${S3_BUCKET}/${S3_BASE_PATH}/"
+                  echo "Retention:     ${RETENTION_DAYS} days"
+                  echo "============================================"
+
+                  # ── Step 1: Health check ──
+                  echo "[1/5] Checking Elasticsearch cluster health..."
+                  HEALTH=$(curl -sf "${ES_URL}/_cluster/health" || true)
+                  if [ -z "${HEALTH}" ]; then
+                    echo "ERROR: Elasticsearch is not reachable at ${ES_URL}"
+                    exit 1
+                  fi
+
+                  CLUSTER_STATUS=$(echo "${HEALTH}" | grep -o '"status":"[^"]*"' | cut -d'"' -f4)
+                  echo "Cluster status: ${CLUSTER_STATUS}"
+                  if [ "${CLUSTER_STATUS}" = "red" ]; then
+                    echo "ERROR: Cluster status is red. Aborting backup."
+                    exit 1
+                  fi
+
+                  # ── Step 2: Register S3 snapshot repository ──
+                  echo "[2/5] Registering S3 snapshot repository '${REPO}'..."
+                  REG_RESPONSE=$(curl -sf -X PUT "${ES_URL}/_snapshot/${REPO}" \
+                    -H "Content-Type: application/json" \
+                    -d '{
+                      "type": "s3",
+                      "settings": {
+                        "bucket": "'"${S3_BUCKET}"'",
+                        "region": "'"${S3_REGION}"'",
+                        "base_path": "'"${S3_BASE_PATH}"'",
+                        "compress": true,
+                        "server_side_encryption": true,
+                        "max_snapshot_bytes_per_sec": "200mb",
+                        "max_restore_bytes_per_sec": "200mb"
+                      }
+                    }' || true)
+
+                  if echo "${REG_RESPONSE}" | grep -q '"acknowledged":true'; then
+                    echo "Repository registered successfully."
+                  else
+                    # Check if already exists
+                    EXISTING=$(curl -sf "${ES_URL}/_snapshot/${REPO}" || true)
+                    if echo "${EXISTING}" | grep -q "${REPO}"; then
+                      echo "Repository already exists."
+                    else
+                      echo "ERROR: Failed to register repository: ${REG_RESPONSE}"
+                      exit 1
+                    fi
+                  fi
+
+                  # Verify repository
+                  VERIFY=$(curl -sf -X POST "${ES_URL}/_snapshot/${REPO}/_verify" || true)
+                  if [ -z "${VERIFY}" ]; then
+                    echo "WARNING: Repository verification returned empty response."
+                  else
+                    echo "Repository verified: ${VERIFY}"
+                  fi
+
+                  # ── Step 3: List indices to be snapshotted ──
+                  echo "[3/5] Listing indices..."
+                  INDICES=$(curl -sf "${ES_URL}/_cat/indices?h=index,docs.count,store.size&format=json" || true)
+                  if [ -n "${INDICES}" ]; then
+                    echo "Indices to snapshot:"
+                    echo "${INDICES}" | grep -o '"index":"[^"]*"' | cut -d'"' -f4 | grep -v '^\.' | sed 's/^/  - /'
+                  fi
+
+                  # ── Step 4: Create snapshot ──
+                  echo "[4/5] Creating snapshot '${SNAPSHOT_NAME}'..."
+                  SNAP_RESPONSE=$(curl -sf -X PUT \
+                    "${ES_URL}/_snapshot/${REPO}/${SNAPSHOT_NAME}?wait_for_completion=true" \
+                    -H "Content-Type: application/json" \
+                    -d '{
+                      "indices": "*,-.*",
+                      "ignore_unavailable": true,
+                      "include_global_state": true,
+                      "metadata": {
+                        "taken_by": "qdrant-backup-cronjob",
+                        "environment": "production",
+                        "timestamp": "'"${TIMESTAMP}"'"
+                      }
+                    }' || true)
+
+                  if [ -z "${SNAP_RESPONSE}" ]; then
+                    echo "ERROR: Snapshot creation returned empty response."
+                    exit 1
+                  fi
+
+                  # Check snapshot state
+                  SNAP_STATE=$(echo "${SNAP_RESPONSE}" | grep -o '"state":"[^"]*"' | head -1 | cut -d'"' -f4)
+                  if [ "${SNAP_STATE}" = "SUCCESS" ]; then
+                    echo "Snapshot '${SNAPSHOT_NAME}' created successfully."
+                  elif [ "${SNAP_STATE}" = "PARTIAL" ]; then
+                    echo "WARNING: Snapshot completed with partial success."
+                    # Extract failure details
+                    echo "${SNAP_RESPONSE}" | grep -o '"failures":\[[^]]*\]' || true
+                  else
+                    echo "ERROR: Snapshot failed with state: ${SNAP_STATE}"
+                    echo "Response: ${SNAP_RESPONSE}"
+                    exit 1
+                  fi
+
+                  # Extract snapshot stats
+                  TOTAL_SHARDS=$(echo "${SNAP_RESPONSE}" | grep -o '"total":[0-9]*' | head -1 | cut -d: -f2)
+                  SUCCESSFUL_SHARDS=$(echo "${SNAP_RESPONSE}" | grep -o '"successful":[0-9]*' | head -1 | cut -d: -f2)
+                  echo "  Shards: ${SUCCESSFUL_SHARDS}/${TOTAL_SHARDS} successful"
+
+                  # ── Step 5: Clean up old snapshots ──
+                  echo "[5/5] Cleaning up snapshots older than ${RETENTION_DAYS} days..."
+
+                  # Calculate cutoff timestamp
+                  CUTOFF_EPOCH=$(date -u -d "${RETENTION_DAYS} days ago" +%s 2>/dev/null || date -u -v-${RETENTION_DAYS}d +%s 2>/dev/null || echo "0")
+
+                  if [ "${CUTOFF_EPOCH}" -gt 0 ]; then
+                    # List all snapshots
+                    ALL_SNAPSHOTS=$(curl -sf "${ES_URL}/_snapshot/${REPO}/_all" || true)
+                    if [ -n "${ALL_SNAPSHOTS}" ]; then
+                      # Parse snapshot names and timestamps, delete old ones
+                      echo "${ALL_SNAPSHOTS}" | grep -o '"snapshot":"snapshot-[0-9T-]*"' | cut -d'"' -f4 | while read -r OLD_SNAP; do
+                        # Extract date from snapshot name (format: snapshot-YYYYMMDD-HHMMSS)
+                        SNAP_DATE=$(echo "${OLD_SNAP}" | sed 's/snapshot-//' | cut -d'-' -f1)
+                        if [ -n "${SNAP_DATE}" ]; then
+                          SNAP_EPOCH=$(date -u -d "${SNAP_DATE:0:4}-${SNAP_DATE:4:2}-${SNAP_DATE:6:2}" +%s 2>/dev/null || echo "0")
+                          if [ "${SNAP_EPOCH}" -gt 0 ] && [ "${SNAP_EPOCH}" -lt "${CUTOFF_EPOCH}" ]; then
+                            echo "  Deleting old snapshot: ${OLD_SNAP}"
+                            curl -sf -X DELETE "${ES_URL}/_snapshot/${REPO}/${OLD_SNAP}" > /dev/null || true
+                          fi
+                        fi
+                      done
+                    fi
+                    echo "  Cleanup complete."
+                  else
+                    echo "  WARNING: Could not compute cutoff date. Skipping cleanup."
+                  fi
+
+                  echo "============================================"
+                  echo "Elasticsearch backup completed successfully."
+                  echo "  Snapshot: ${SNAPSHOT_NAME}"
+                  echo "  Repository: ${REPO}"
+                  echo "  S3 path: s3://${S3_BUCKET}/${S3_BASE_PATH}/"
+                  echo "============================================"

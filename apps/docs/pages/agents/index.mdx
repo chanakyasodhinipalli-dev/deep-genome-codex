@@ -1,0 +1,56 @@
+# AI Agents
+
+Deep Genome Research uses 7 specialized AI agents orchestrated by LangGraph.
+
+## Agent Architecture
+
+Each agent is a LangGraph `StateGraph` with:
+- **State:** TypedDict defining the agent's working memory
+- **Nodes:** Functions that process and transform state
+- **Edges:** Control flow between nodes (conditional routing)
+- **Tools:** MCP server bindings for external tool access
+- **Prompts:** Carefully crafted system prompts for Claude reasoning
+
+## The 7 Agents
+
+### 1. Research Orchestrator
+The central coordinator that decomposes research questions into agent tasks.
+
+**Flow:** Plan → Route → Execute → Collect → Synthesize
+
+### 2. Sequence Analysis
+Performs BLAST, HMMER, alignment, and motif scanning.
+
+**Flow:** Validate → Determine Analyses → Run BLAST → Run HMMER → Similarity → Annotate → Summarize
+
+### 3. Structure Prediction
+Manages structure prediction with automatic quality assessment and retry.
+
+**Flow:** Select Model → Predict → Assess Quality → (Retry or Summarize)
+
+### 4. Pathway Analysis
+Pathway enrichment, interaction networks, and drug target identification.
+
+**Flow:** Validate Genes → Enrichment → Interactions → Drug Targets → Synthesize
+
+### 5. Literature Mining
+Searches scientific literature and extracts structured gene associations.
+
+**Flow:** Formulate Queries → Search → Rank → Extract Associations → Synthesize
+
+### 6. Variant Effect
+Annotates variants with clinical significance and pathogenicity predictions.
+
+**Flow:** Validate → ClinVar → Pathogenicity → Population Freq → Prioritize → Summarize
+
+### 7. Report Generation
+Synthesizes multi-agent results into publication-ready reports.
+
+**Flow:** Gather Results → Plan Sections → Generate → Citations → Format → Quality Check
+
+## Checkpointing
+
+All agent state is checkpointed to PostgreSQL at every node transition, enabling:
+- Resume after failure
+- Human-in-the-loop review at critical decision points
+- Audit trail of agent reasoning

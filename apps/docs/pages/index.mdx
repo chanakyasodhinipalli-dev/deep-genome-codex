@@ -1,0 +1,48 @@
+# Deep Genome Research
+
+## AI-Native Bioinformatics SaaS Platform
+
+Deep Genome Research (DGR) is an AI-native bioinformatics platform built by **AI.MeD Technologies**. It modernizes the classic ExPASy portal architecture with agentic AI agents, MCP (Model Context Protocol) integration, and RAG-powered chatbots for proprietary genomic/proteomic datasets.
+
+## Core Architecture
+
+- **Frontend:** Next.js 14+ with App Router, Mol\* for 3D structures, Plotly.js for charts
+- **Backend:** FastAPI microservices on Kubernetes (EKS)
+- **Agent Orchestration:** LangGraph with PostgreSQL checkpointing
+- **MCP Servers:** Standardized interface to all bioinformatics tools
+- **Databases:** PostgreSQL 16, Qdrant, Elasticsearch, Redis
+- **AI Models:** Claude (reasoning), ESM-2 (proteins), Chai-1/Boltz-2 (structures), DNABERT-2 (DNA)
+
+## Three Pillars
+
+1. **MCP as connective tissue** — every bioinformatics tool is accessed via MCP servers
+2. **Agentic AI orchestration** — LangGraph agents plan, execute, and iterate on research workflows
+3. **RAG over proprietary data** — researchers query their own datasets via natural language
+
+## Quick Start
+
+```bash
+# Clone and install
+git clone https://github.com/AIMeD-ai/deep-genome-codex.git
+cd deep-genome-codex
+
+# Install dependencies
+make install
+
+# Start local infrastructure
+make dev
+
+# Start backend services
+make dev-api
+
+# Start frontend
+make dev-web
+```
+
+## Navigation
+
+- [Architecture Overview](/architecture) — System design and data flow
+- [Services](/services) — Backend microservice documentation
+- [Agents](/agents) — AI agent specifications
+- [API Reference](/api) — REST API documentation
+- [Development Guides](/guides) — Setup, testing, deployment guides

@@ -1,0 +1,240 @@
+# Billing API
+
+The Billing API provides programmatic access to subscription management, credit purchases, usage tracking, and invoice retrieval. All endpoints require authentication and admin or owner role.
+
+## Base URL
+
+```
+https://api.deepgenomeresearch.com/api/v1/admin
+```
+
+## Authentication
+
+All billing endpoints require a valid JWT bearer token with `admin` or `owner` role.
+
+```bash
+curl -H "Authorization: Bearer YOUR_TOKEN" \
+  https://api.deepgenomeresearch.com/api/v1/admin/billing
+```
+
+## Endpoints
+
+### Get Billing Overview
+
+Returns the complete billing profile for the authenticated organisation, including subscription details, credit balances, and recent invoices.
+
+```
+GET /billing
+```
+
+**Response:**
+
+```json
+{
+  "org_id": "550e8400-e29b-41d4-a716-446655440000",
+  "plan": "professional",
+  "status": "active",
+  "stripe_customer_id": "cus_abc123",
+  "ai_credits_balance": 18750.0,
+  "ai_credits_used_this_period": 6250.0,
+  "monthly_invoice_amount": 499.0,
+  "billing_period_start": "2026-03-01T00:00:00Z",
+  "billing_period_end": "2026-03-31T23:59:59Z",
+  "payment_method_last4": "4242",
+  "payment_method_brand": "visa",
+  "recent_invoices": [
+    {
+      "id": "inv_abc123",
+      "amount": 499.0,
+      "currency": "usd",
+      "status": "paid",
+      "period_start": "2026-02-01T00:00:00Z",
+      "period_end": "2026-02-28T23:59:59Z",
+      "pdf_url": "https://pay.stripe.com/invoice/abc123/pdf",
+      "created_at": "2026-03-01T00:00:00Z"
+    }
+  ]
+}
+```
+
+### Purchase Credits
+
+Purchase additional AI credits for the organisation. Minimum purchase is 100 credits.
+
+```
+POST /billing/credits
+```
+
+**Request Body:**
+
+```json
+{
+  "credit_amount": 5000,
+  "payment_method_id": "pm_abc123"
+}
+```
+
+The `payment_method_id` field is optional. If omitted, the default payment method on file is used.
+
+**Response:**
+
+```json
+{
+  "org_id": "550e8400-e29b-41d4-a716-446655440000",
+  "credits_purchased": 5000,
+  "new_balance": 23750.0,
+  "charge_amount": 49.0,
+  "currency": "usd",
+  "stripe_payment_intent_id": "pi_abc123"
+}
+```
+
+### Update Subscription
+
+Change the subscription plan. Only the organisation owner can perform this operation. Upgrades take effect immediately with prorated charges. Downgrades take effect at the next billing cycle.
+
+```
+PUT /billing/subscription
+```
+
+**Request Body:**
+
+```json
+{
+  "plan": "enterprise"
+}
+```
+
+Valid plan values: `academic`, `starter`, `professional`, `enterprise`.
+
+**Response:**
+
+```json
+{
+  "org_id": "550e8400-e29b-41d4-a716-446655440000",
+  "previous_plan": "professional",
+  "new_plan": "enterprise",
+  "effective_date": "2026-03-17T12:00:00Z",
+  "stripe_subscription_id": "sub_abc123"
+}
+```
+
+### Get Usage Summary
+
+Returns aggregated resource usage for the current billing period.
+
+```
+GET /usage
+```
+
+**Response:**
+
+```json
+{
+  "org_id": "550e8400-e29b-41d4-a716-446655440000",
+  "billing_period_start": "2026-03-01T00:00:00Z",
+  "billing_period_end": "2026-03-31T23:59:59Z",
+  "total_credits_used": 6250.0,
+  "credits_remaining": 18750.0,
+  "resources": [
+    {
+      "resource_type": "structure_prediction",
+      "total_quantity": 45.0,
+      "total_credits": 1125.0,
+      "unit": "prediction",
+      "request_count": 45
+    },
+    {
+      "resource_type": "blast_search",
+      "total_quantity": 312.0,
+      "total_credits": 312.0,
+      "unit": "search",
+      "request_count": 312
+    }
+  ]
+}
+```
+
+### Get Usage Breakdown
+
+Returns a paginated, filterable list of individual usage records.
+
+```
+GET /usage/breakdown?page=1&page_size=25&resource_type=structure_prediction
+```
+
+**Query Parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `page` | integer | 1 | Page number (1-indexed) |
+| `page_size` | integer | 25 | Items per page (1-100) |
+| `resource_type` | string | null | Filter by resource type |
+| `user_id` | UUID | null | Filter by user |
+
+### Get Usage Trends
+
+Returns usage data aggregated by time period for charting.
+
+```
+GET /usage/trends?period=daily&days=30
+```
+
+**Query Parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `period` | string | `daily` | Aggregation: `daily`, `weekly`, `monthly` |
+| `days` | integer | 30 | Lookback window (1-90) |
+
+**Response:**
+
+```json
+{
+  "org_id": "550e8400-e29b-41d4-a716-446655440000",
+  "period_type": "daily",
+  "data_points": [
+    {
+      "period": "2026-03-15",
+      "total_credits": 450.0,
+      "request_count": 87,
+      "breakdown": {
+        "structure_prediction": 250.0,
+        "blast_search": 120.0,
+        "pathway_analysis": 80.0
+      }
+    }
+  ],
+  "total_credits": 6250.0,
+  "average_daily_credits": 208.33
+}
+```
+
+## Webhooks
+
+Configure webhooks to receive real-time notifications for billing events:
+
+- `billing.credits.low` -- Credit balance drops below 10% of monthly allocation.
+- `billing.credits.depleted` -- Credit balance reaches zero.
+- `billing.subscription.updated` -- Plan changed.
+- `billing.invoice.created` -- New invoice generated.
+- `billing.invoice.paid` -- Invoice payment confirmed.
+- `billing.invoice.failed` -- Invoice payment failed.
+
+Webhook payloads are signed with HMAC-SHA256 using your webhook secret. See the [webhook documentation](/api) for verification details.
+
+## Error Codes
+
+| Status Code | Description |
+|-------------|-------------|
+| 400 | Invalid request (e.g., credit amount below minimum) |
+| 401 | Missing or invalid authentication token |
+| 403 | Insufficient role (requires admin or owner) |
+| 404 | Organisation or subscription not found |
+| 409 | Conflicting operation (e.g., pending plan change) |
+| 429 | Rate limited |
+| 500 | Internal server error |
+
+## Rate Limits
+
+Billing API endpoints are rate-limited to 60 requests per minute per organisation.

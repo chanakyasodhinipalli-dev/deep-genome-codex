@@ -1,0 +1,144 @@
+name: CD Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag to deploy (git SHA from staging)"
+        required: true
+        type: string
+      confirm_deploy:
+        description: "Type 'deploy-production' to confirm"
+        required: true
+        type: string
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: cd-production
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ${{ github.repository }}
+  AWS_REGION: us-east-1
+  EKS_CLUSTER_NAME: deep-genome-research-production
+
+permissions:
+  contents: read
+  packages: read
+  id-token: write
+
+jobs:
+  validate:
+    name: Validate Deployment
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate confirmation
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [ "${{ github.event.inputs.confirm_deploy }}" != "deploy-production" ]; then
+            echo "Deployment confirmation failed. You must type 'deploy-production' to confirm."
+            exit 1
+          fi
+
+      - name: Set image tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+            echo "IMAGE_TAG=${{ github.event.inputs.image_tag }}" >> $GITHUB_OUTPUT
+          else
+            echo "IMAGE_TAG=${{ github.sha }}" >> $GITHUB_OUTPUT
+          fi
+    outputs:
+      image_tag: ${{ steps.tag.outputs.IMAGE_TAG }}
+
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: validate
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN_PRODUCTION }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update kubeconfig
+        run: aws eks update-kubeconfig --name ${{ env.EKS_CLUSTER_NAME }} --region ${{ env.AWS_REGION }}
+
+      - name: Install ArgoCD CLI
+        run: |
+          curl -sSL -o argocd https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
+          chmod +x argocd
+          sudo mv argocd /usr/local/bin/
+
+      - name: Tag images for production
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ${{ env.REGISTRY }} -u ${{ github.actor }} --password-stdin
+          for svc in api web; do
+            SOURCE="${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/${svc}:${{ needs.validate.outputs.image_tag }}"
+            TARGET="${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/${svc}:production"
+            docker buildx imagetools create -t "${TARGET}" "${SOURCE}"
+          done
+
+      - name: Update image tags in Kustomize overlay
+        run: |
+          cd infrastructure/k8s/overlays/production
+          IMAGE_TAG="${{ needs.validate.outputs.image_tag }}"
+          kustomize edit set image \
+            "deep-genome-codex/auth=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/api:${IMAGE_TAG}" \
+            "deep-genome-codex/sequence=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/api:${IMAGE_TAG}" \
+            "deep-genome-codex/dataset=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/api:${IMAGE_TAG}" \
+            "deep-genome-codex/rag=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/api:${IMAGE_TAG}" \
+            "deep-genome-codex/agent-orchestrator=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/api:${IMAGE_TAG}" \
+            "deep-genome-codex/mcp-gateway=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/api:${IMAGE_TAG}" \
+            "deep-genome-codex/web=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/web:${IMAGE_TAG}"
+
+      - name: Trigger ArgoCD sync
+        run: |
+          argocd login ${{ secrets.ARGOCD_SERVER }} \
+            --username admin \
+            --password ${{ secrets.ARGOCD_PASSWORD }} \
+            --grpc-web
+          argocd app sync deep-genome-production --prune
+          argocd app wait deep-genome-production --timeout 600
+
+      - name: Verify deployment
+        run: |
+          kubectl -n deep-genome rollout status deployment/auth --timeout=180s
+          kubectl -n deep-genome rollout status deployment/sequence --timeout=180s
+          kubectl -n deep-genome rollout status deployment/dataset --timeout=180s
+          kubectl -n deep-genome rollout status deployment/rag --timeout=180s
+          kubectl -n deep-genome rollout status deployment/agent-orchestrator --timeout=300s
+          kubectl -n deep-genome rollout status deployment/mcp-gateway --timeout=180s
+          kubectl -n deep-genome rollout status deployment/web --timeout=180s
+
+      - name: Run production health checks
+        run: |
+          for svc in auth sequence dataset rag agent-orchestrator mcp-gateway; do
+            SVC_IP=$(kubectl -n deep-genome get svc ${svc} -o jsonpath='{.spec.clusterIP}')
+            PORT=$(kubectl -n deep-genome get svc ${svc} -o jsonpath='{.spec.ports[0].port}')
+            kubectl -n deep-genome run health-${svc} --rm -i --restart=Never \
+              --image=curlimages/curl:latest -- \
+              curl -sf "http://${SVC_IP}:${PORT}/health" || echo "Health check warning: ${svc}"
+          done
+
+  notify:
+    name: Notify
+    runs-on: ubuntu-latest
+    needs: [validate, deploy-production]
+    if: always()
+    steps:
+      - name: Deployment summary
+        run: |
+          if [ "${{ needs.deploy-production.result }}" == "success" ]; then
+            echo "Production deployment of ${{ needs.validate.outputs.image_tag }} completed successfully."
+          else
+            echo "Production deployment of ${{ needs.validate.outputs.image_tag }} failed."
+            exit 1
+          fi

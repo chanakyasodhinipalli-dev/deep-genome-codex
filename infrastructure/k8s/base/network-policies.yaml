@@ -1,0 +1,546 @@
+# Kubernetes Network Policies for Deep Genome Research
+# Enforces namespace isolation and restricts inter-service communication
+# to only the paths required by the application architecture.
+# Compatible with Calico and Cilium CNI providers.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: deep-genome
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+
+---
+# Allow DNS resolution for all pods
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: deep-genome
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to: []
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+
+---
+# Auth service: accepts from traefik/web, connects to postgres + redis
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: auth-policy
+  namespace: deep-genome
+spec:
+  podSelector:
+    matchLabels:
+      app: auth
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: traefik
+        - podSelector:
+            matchLabels:
+              app: web
+        - podSelector:
+            matchLabels:
+              app: agent-orchestrator
+      ports:
+        - port: 8001
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - port: 5432
+    - to:
+        - podSelector:
+            matchLabels:
+              app: redis
+      ports:
+        - port: 6379
+    # Auth0 external IdP
+    - to: []
+      ports:
+        - port: 443
+
+---
+# Sequence service: accepts from traefik/agent-orchestrator, connects to postgres + redis + elasticsearch + minio
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sequence-policy
+  namespace: deep-genome
+spec:
+  podSelector:
+    matchLabels:
+      app: sequence
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: traefik
+        - podSelector:
+            matchLabels:
+              app: agent-orchestrator
+        - podSelector:
+            matchLabels:
+              app: mcp-gateway
+      ports:
+        - port: 8002
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - port: 5432
+    - to:
+        - podSelector:
+            matchLabels:
+              app: redis
+      ports:
+        - port: 6379
+    - to:
+        - podSelector:
+            matchLabels:
+              app: elasticsearch
+      ports:
+        - port: 9200
+    - to:
+        - podSelector:
+            matchLabels:
+              app: minio
+      ports:
+        - port: 9000
+    # NCBI BLAST external API
+    - to: []
+      ports:
+        - port: 443
+
+---
+# Structure service: accepts from traefik/agent-orchestrator, connects to postgres + redis + minio
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: structure-policy
+  namespace: deep-genome
+spec:
+  podSelector:
+    matchLabels:
+      app: structure
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: traefik
+        - podSelector:
+            matchLabels:
+              app: agent-orchestrator
+        - podSelector:
+            matchLabels:
+              app: mcp-gateway
+      ports:
+        - port: 8003
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - port: 5432
+    - to:
+        - podSelector:
+            matchLabels:
+              app: redis
+      ports:
+        - port: 6379
+    - to:
+        - podSelector:
+            matchLabels:
+              app: minio
+      ports:
+        - port: 9000
+    # Triton inference server on GPU nodes
+    - to:
+        - podSelector:
+            matchLabels:
+              app: triton
+      ports:
+        - port: 8000
+        - port: 8001
+
+---
+# RAG service: accepts from traefik/agent-orchestrator, connects to postgres + redis + qdrant + elasticsearch
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rag-policy
+  namespace: deep-genome
+spec:
+  podSelector:
+    matchLabels:
+      app: rag
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: traefik
+        - podSelector:
+            matchLabels:
+              app: agent-orchestrator
+      ports:
+        - port: 8005
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - port: 5432
+    - to:
+        - podSelector:
+            matchLabels:
+              app: redis
+      ports:
+        - port: 6379
+    - to:
+        - podSelector:
+            matchLabels:
+              app: qdrant
+      ports:
+        - port: 6333
+        - port: 6334
+    - to:
+        - podSelector:
+            matchLabels:
+              app: elasticsearch
+      ports:
+        - port: 9200
+
+---
+# Agent orchestrator: hub of the system, connects to all services
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-orchestrator-policy
+  namespace: deep-genome
+spec:
+  podSelector:
+    matchLabels:
+      app: agent-orchestrator
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: traefik
+        - podSelector:
+            matchLabels:
+              app: web
+      ports:
+        - port: 8006
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - port: 5432
+    - to:
+        - podSelector:
+            matchLabels:
+              app: redis
+      ports:
+        - port: 6379
+    - to:
+        - podSelector:
+            matchLabels:
+              app: qdrant
+      ports:
+        - port: 6333
+    - to:
+        - podSelector:
+            matchLabels:
+              app: mcp-gateway
+      ports:
+        - port: 8007
+    - to:
+        - podSelector:
+            matchLabels:
+              app: sequence
+      ports:
+        - port: 8002
+    - to:
+        - podSelector:
+            matchLabels:
+              app: structure
+      ports:
+        - port: 8003
+    - to:
+        - podSelector:
+            matchLabels:
+              app: pathway
+      ports:
+        - port: 8004
+    - to:
+        - podSelector:
+            matchLabels:
+              app: rag
+      ports:
+        - port: 8005
+    - to:
+        - podSelector:
+            matchLabels:
+              app: report
+      ports:
+        - port: 8009
+    - to:
+        - podSelector:
+            matchLabels:
+              app: notification
+      ports:
+        - port: 8010
+    # Anthropic API (Claude)
+    - to: []
+      ports:
+        - port: 443
+
+---
+# MCP Gateway: accepts from agent-orchestrator, connects to external MCP servers
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mcp-gateway-policy
+  namespace: deep-genome
+spec:
+  podSelector:
+    matchLabels:
+      app: mcp-gateway
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: traefik
+        - podSelector:
+            matchLabels:
+              app: agent-orchestrator
+      ports:
+        - port: 8007
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - port: 5432
+    - to:
+        - podSelector:
+            matchLabels:
+              app: redis
+      ports:
+        - port: 6379
+    - to:
+        - podSelector:
+            matchLabels:
+              app: qdrant
+      ports:
+        - port: 6333
+    - to:
+        - podSelector:
+            matchLabels:
+              app: elasticsearch
+      ports:
+        - port: 9200
+    # External bioinformatics APIs (NCBI, UniProt, KEGG, etc.)
+    - to: []
+      ports:
+        - port: 443
+        - port: 80
+
+---
+# Dataset service
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dataset-policy
+  namespace: deep-genome
+spec:
+  podSelector:
+    matchLabels:
+      app: dataset
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: traefik
+        - podSelector:
+            matchLabels:
+              app: agent-orchestrator
+        - podSelector:
+            matchLabels:
+              app: celery-worker
+      ports:
+        - port: 8008
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - port: 5432
+    - to:
+        - podSelector:
+            matchLabels:
+              app: redis
+      ports:
+        - port: 6379
+    - to:
+        - podSelector:
+            matchLabels:
+              app: minio
+      ports:
+        - port: 9000
+    - to:
+        - podSelector:
+            matchLabels:
+              app: elasticsearch
+      ports:
+        - port: 9200
+
+---
+# Web frontend: accepts from traefik, connects to API services
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web-policy
+  namespace: deep-genome
+spec:
+  podSelector:
+    matchLabels:
+      app: web
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: traefik
+      ports:
+        - port: 3000
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: auth
+      ports:
+        - port: 8001
+    - to:
+        - podSelector:
+            matchLabels:
+              app: agent-orchestrator
+      ports:
+        - port: 8006
+
+---
+# Monitoring: Prometheus can scrape all services
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-scrape-policy
+  namespace: deep-genome
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: prometheus
+      ports:
+        - port: 8001
+        - port: 8002
+        - port: 8003
+        - port: 8004
+        - port: 8005
+        - port: 8006
+        - port: 8007
+        - port: 8008
+        - port: 8009
+        - port: 8010
+        - port: 8011
+
+---
+# Database tier: only accessible from application pods
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-policy
+  namespace: deep-genome
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              tier: application
+      ports:
+        - port: 5432
+
+---
+# Redis: only accessible from application pods
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redis-policy
+  namespace: deep-genome
+spec:
+  podSelector:
+    matchLabels:
+      app: redis
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              tier: application
+      ports:
+        - port: 6379

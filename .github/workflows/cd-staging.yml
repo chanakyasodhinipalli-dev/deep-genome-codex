@@ -1,0 +1,127 @@
+name: CD Staging
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: cd-staging
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ${{ github.repository }}
+  AWS_REGION: us-east-1
+  EKS_CLUSTER_NAME: deep-genome-research-staging
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+jobs:
+  build-and-push:
+    name: Build & Push Images
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service:
+          - name: api
+            dockerfile: infrastructure/docker/Dockerfile.api
+          - name: web
+            dockerfile: infrastructure/docker/Dockerfile.web
+    outputs:
+      image_tag: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/${{ matrix.service.name }}
+          tags: |
+            type=sha,prefix=
+            type=ref,event=branch
+            type=raw,value=staging
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.service.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            BUILD_SHA=${{ github.sha }}
+            BUILD_REF=${{ github.ref_name }}
+
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update kubeconfig
+        run: aws eks update-kubeconfig --name ${{ env.EKS_CLUSTER_NAME }} --region ${{ env.AWS_REGION }}
+
+      - name: Install ArgoCD CLI
+        run: |
+          curl -sSL -o argocd https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
+          chmod +x argocd
+          sudo mv argocd /usr/local/bin/
+
+      - name: Update image tags in Kustomize overlay
+        run: |
+          cd infrastructure/k8s/overlays/staging
+          kustomize edit set image \
+            "deep-genome-codex/auth=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/api:${{ github.sha }}" \
+            "deep-genome-codex/sequence=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/api:${{ github.sha }}" \
+            "deep-genome-codex/dataset=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/api:${{ github.sha }}" \
+            "deep-genome-codex/rag=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/api:${{ github.sha }}" \
+            "deep-genome-codex/agent-orchestrator=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/api:${{ github.sha }}" \
+            "deep-genome-codex/mcp-gateway=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/api:${{ github.sha }}" \
+            "deep-genome-codex/web=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/web:${{ github.sha }}"
+
+      - name: Trigger ArgoCD sync
+        run: |
+          argocd login ${{ secrets.ARGOCD_SERVER }} \
+            --username admin \
+            --password ${{ secrets.ARGOCD_PASSWORD }} \
+            --grpc-web
+          argocd app sync deep-genome-staging --force --prune
+          argocd app wait deep-genome-staging --timeout 300
+
+      - name: Verify deployment
+        run: |
+          kubectl -n deep-genome rollout status deployment/auth --timeout=120s
+          kubectl -n deep-genome rollout status deployment/sequence --timeout=120s
+          kubectl -n deep-genome rollout status deployment/web --timeout=120s
+          kubectl -n deep-genome rollout status deployment/agent-orchestrator --timeout=180s
+
+      - name: Run smoke tests
+        run: |
+          AUTH_URL=$(kubectl -n deep-genome get svc auth -o jsonpath='{.spec.clusterIP}'):8001
+          kubectl -n deep-genome run smoke-test --rm -i --restart=Never \
+            --image=curlimages/curl:latest -- \
+            curl -sf http://${AUTH_URL}/health || echo "Smoke test warning: auth health check"

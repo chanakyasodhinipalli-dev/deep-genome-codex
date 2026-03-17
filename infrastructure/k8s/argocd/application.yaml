@@ -1,0 +1,69 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: deep-genome-staging
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: deep-genome-codex
+    environment: staging
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: deep-genome
+  source:
+    repoURL: https://github.com/AIMeD-ai/deep-genome-codex.git
+    targetRevision: main
+    path: infrastructure/k8s/overlays/staging
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: deep-genome
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+      allowEmpty: false
+    syncOptions:
+      - CreateNamespace=true
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  revisionHistoryLimit: 10
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: deep-genome-production
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: deep-genome-codex
+    environment: production
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: deep-genome
+  source:
+    repoURL: https://github.com/AIMeD-ai/deep-genome-codex.git
+    targetRevision: main
+    path: infrastructure/k8s/overlays/production
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: deep-genome
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 5m
+  revisionHistoryLimit: 20

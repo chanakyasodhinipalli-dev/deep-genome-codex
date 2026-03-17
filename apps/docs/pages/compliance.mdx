@@ -1,0 +1,167 @@
+# Compliance & Security
+
+Deep Genome Research is designed for regulated research environments. This page details our compliance certifications, security architecture, and data protection practices.
+
+## Certifications
+
+### SOC 2 Type II
+
+Deep Genome Research has achieved SOC 2 Type II certification, independently audited by a major accounting firm. The audit covers:
+
+- **Security:** Protection against unauthorized access to systems and data.
+- **Availability:** Platform uptime and performance commitments.
+- **Confidentiality:** Protection of confidential research data.
+- **Processing Integrity:** Completeness and accuracy of data processing.
+
+Our SOC 2 report is available to Enterprise customers under NDA. Contact [compliance@deepgenomeresearch.com](mailto:compliance@deepgenomeresearch.com) to request a copy.
+
+### HIPAA
+
+Deep Genome Research supports HIPAA compliance for customers handling Protected Health Information (PHI):
+
+- **Business Associate Agreement (BAA):** Available for Enterprise customers. We execute BAAs that cover all platform services.
+- **Administrative safeguards:** Role-based access control, workforce training, and incident response procedures.
+- **Physical safeguards:** AWS data centres with SOC 2, ISO 27001, and FedRAMP High certifications.
+- **Technical safeguards:** AES-256 encryption at rest, TLS 1.3 in transit, audit logging, and automatic session management.
+
+HIPAA features are enabled at the organisation level for Enterprise customers with a signed BAA. See the HIPAA section below for details.
+
+### GDPR
+
+For customers in the European Economic Area (EEA):
+
+- **Data Processing Agreement (DPA):** Included with all paid plans for EU customers.
+- **EU data residency:** Available via our EU-West-1 deployment region.
+- **Right to erasure:** Automated data deletion workflows.
+- **Data portability:** Export all data in standard formats.
+- **Privacy by design:** Data minimisation principles applied throughout the platform.
+- **Data Protection Officer:** Reachable at [dpo@deepgenomeresearch.com](mailto:dpo@deepgenomeresearch.com).
+
+### ISO 27001
+
+Our information security management system (ISMS) is aligned with ISO 27001:2022. Formal certification is in progress.
+
+## Encryption
+
+### Data at Rest
+
+All data stored on the platform is encrypted using AES-256:
+
+- **PostgreSQL:** Encrypted using AWS RDS encryption with KMS-managed keys.
+- **S3 objects:** Server-side encryption with AWS KMS (SSE-KMS).
+- **Elasticsearch:** Encrypted volumes with KMS.
+- **Redis:** At-rest encryption enabled.
+- **Qdrant vectors:** Encrypted EBS volumes.
+
+Enterprise customers can use **Customer-Managed Keys (CMK)** for all encryption operations. CMK gives you full control over key rotation, access policies, and audit trails through your own AWS KMS account.
+
+### Data in Transit
+
+All network communication is encrypted:
+
+- **External:** TLS 1.3 for all client-facing endpoints. TLS 1.2 is the minimum supported version.
+- **Internal:** mTLS between all microservices within the Kubernetes cluster.
+- **Database connections:** SSL/TLS required for all PostgreSQL and Redis connections.
+
+### Key Management
+
+- Keys are managed through AWS KMS with automatic annual rotation.
+- Enterprise CMK customers control their own rotation schedules.
+- Key access is logged in CloudTrail and our internal audit system.
+
+## Access Control
+
+### Authentication
+
+- **OAuth 2.0 / OIDC:** Primary authentication via Auth0.
+- **SAML 2.0 SSO:** Available for Enterprise customers. Integrate with Okta, Azure AD, OneLogin, or any SAML 2.0 identity provider.
+- **Multi-Factor Authentication (MFA):** Supported via authenticator apps and security keys. Required for all admin accounts.
+- **API keys:** Scoped API keys with configurable expiration for programmatic access.
+
+### Authorization
+
+- **Row-Level Security (RLS):** PostgreSQL RLS policies ensure that every database query is scoped to the authenticated organisation.
+- **Role-Based Access Control (RBAC):** Four roles with increasing permissions:
+  - **Viewer:** Read-only access to results and reports.
+  - **Member:** Create projects, run analyses, upload data.
+  - **Admin:** Manage users, settings, and billing.
+  - **Owner:** Full control, including plan changes and data deletion.
+- **Project-level permissions:** Fine-grained access control per project.
+
+## HIPAA Compliance Details
+
+Enterprise customers with a signed BAA receive additional security controls:
+
+### PHI Handling
+
+- PHI is identified, tagged, and tracked throughout its lifecycle.
+- All PHI access is logged in a dedicated HIPAA audit trail with the following fields:
+  - User identity and IP address.
+  - Action performed (create, read, update, delete).
+  - PHI type accessed.
+  - Access reason and data classification.
+  - Encryption status and key ID.
+- Audit logs are retained for 7 years (configurable up to 10 years).
+
+### Technical Controls
+
+- Dedicated HIPAA-compliant service deployment with additional hardening.
+- Read-only root filesystem for all containers.
+- Memory-backed temporary directories (no PHI written to disk).
+- Automated vulnerability scanning and patching.
+- Network segmentation: HIPAA workloads run in isolated subnets.
+
+### Breach Notification
+
+- Automated breach detection through anomaly monitoring.
+- 24-hour breach notification timeline (configurable per BAA).
+- Designated breach notification contacts for each organisation.
+- Post-incident review and remediation documentation.
+
+## Data Retention
+
+Default data retention periods (configurable for paid plans):
+
+| Data Type | Retention Period |
+|-----------|-----------------|
+| Analysis results | 1 year |
+| Uploaded datasets | 2 years |
+| Audit logs | 7 years |
+| Generated reports | 5 years |
+| Deleted data (soft-delete) | 30 days |
+
+Enterprise customers can customise retention periods through **Settings > Data Retention** or the Admin API. Automated purge schedules can be configured for compliance.
+
+## Infrastructure Security
+
+### Network Architecture
+
+- All services run within private VPC subnets with no public internet access.
+- NAT gateways for controlled outbound traffic.
+- Web Application Firewall (WAF) on all public endpoints.
+- DDoS protection via AWS Shield Advanced.
+- Network policies restrict pod-to-pod communication in Kubernetes.
+
+### Monitoring and Incident Response
+
+- **Prometheus + Grafana:** Real-time metrics for all services.
+- **CloudWatch Alarms:** Automated alerting for anomalies.
+- **GuardDuty:** AWS threat detection for account and workload protection.
+- **Security Hub:** Centralised security findings from all AWS security services.
+- **Incident response:** Documented runbooks with defined escalation paths and SLAs.
+
+### Vulnerability Management
+
+- Automated container image scanning with Trivy on every build.
+- Dependency scanning with Dependabot for all Python and Node.js packages.
+- Static analysis with Semgrep and CodeQL.
+- Secret scanning with Gitleaks.
+- Penetration testing conducted annually by an independent security firm.
+
+## Compliance Requests
+
+To request compliance documentation, certifications, or to discuss specific regulatory requirements:
+
+- **Email:** [compliance@deepgenomeresearch.com](mailto:compliance@deepgenomeresearch.com)
+- **Security page:** [deepgenomeresearch.com/security](https://deepgenomeresearch.com/security)
+- **Responsible disclosure:** [security@deepgenomeresearch.com](mailto:security@deepgenomeresearch.com)

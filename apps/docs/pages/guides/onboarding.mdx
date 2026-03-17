@@ -1,0 +1,120 @@
+# Onboarding Guide
+
+Welcome to Deep Genome Research. This guide walks you through setting up your account, creating your first project, and running your first AI-powered analysis.
+
+## Step 1: Create Your Account
+
+1. Navigate to [app.deepgenomeresearch.com/signup](https://app.deepgenomeresearch.com/signup).
+2. Sign up with your institutional email address, Google account, or ORCID.
+3. Verify your email address by clicking the confirmation link.
+
+If you are an academic researcher, use your `.edu` or institutional email to automatically qualify for the free Academic tier.
+
+## Step 2: Complete Your Profile
+
+After signing in for the first time, the onboarding wizard will ask you a few questions to personalise your experience:
+
+- **Your role:** Principal Investigator, Postdoc, Graduate Student, Research Scientist, Bioinformatician, or other.
+- **Organisation type:** University, Research Institute, Pharma, Biotech, CRO, Diagnostics, or Government.
+- **Research areas:** Select one or more from genomics, proteomics, transcriptomics, structural biology, drug discovery, clinical genomics, agriculture, or metagenomics.
+
+These answers help the platform recommend relevant tools, agents, and templates.
+
+You can skip the wizard and fill in these details later from **Settings > Profile**.
+
+## Step 3: Create Your First Project
+
+Projects are the top-level organiser for all your data, analyses, and reports.
+
+1. Click **New Project** on the dashboard.
+2. Enter a project name (e.g., "BRCA1 Variant Analysis").
+3. Select the primary organism (e.g., *Homo sapiens*).
+4. Optionally add a description and collaborators.
+5. Click **Create**.
+
+## Step 4: Upload Data
+
+Once your project is created, you can upload data:
+
+### Supported Formats
+
+| Data Type | Formats |
+|-----------|---------|
+| Sequences | FASTA, FASTQ, GenBank, EMBL |
+| Alignments | BAM, SAM, CRAM, VCF |
+| Structures | PDB, mmCIF, SDF, MOL2 |
+| Annotations | GFF3, GTF, BED |
+| Expression | CSV, TSV, H5AD (AnnData) |
+| General | CSV, TSV, JSON, Excel |
+
+### Upload Methods
+
+- **Drag and drop** files onto the project page.
+- **S3 import:** Link your AWS S3 bucket for large datasets.
+- **URL import:** Paste a public URL (e.g., NCBI FTP link).
+- **API upload:** Use the REST API for programmatic uploads.
+
+Files up to 5 GB can be uploaded directly. For larger files, use S3 import or the chunked upload API.
+
+## Step 5: Run Your First Analysis
+
+### Using the AI Chat
+
+The fastest way to start is through the AI Research Assistant:
+
+1. Open the **Chat** panel in your project.
+2. Describe what you want to do in natural language, for example:
+   - "Run a BLAST search for my uploaded FASTA file against the human proteome."
+   - "Predict the structure of the BRCA1 RING domain sequence."
+   - "Find recent papers about CRISPR base editing in sickle cell disease."
+3. The Research Orchestrator agent will plan and execute the analysis, showing its reasoning at each step.
+4. Results appear inline in the chat and are saved to your project.
+
+### Using the Analysis Panel
+
+For more control, use the structured analysis tools:
+
+1. Navigate to the **Analyses** tab in your project.
+2. Click **New Analysis**.
+3. Select the analysis type:
+   - **Sequence Analysis:** BLAST, alignment, motif scanning.
+   - **Structure Prediction:** ESMFold, Chai-1, Boltz-2.
+   - **Pathway Analysis:** KEGG, Reactome, STRING.
+   - **Variant Effect:** AlphaMissense, EVE, ClinVar.
+   - **Literature Mining:** PubMed and bioRxiv search.
+4. Configure parameters and select input datasets.
+5. Click **Run**.
+
+## Step 6: Review Results
+
+All analysis results include:
+
+- **AI Summary:** A plain-language interpretation of the results.
+- **Confidence Score:** How confident the AI is in its interpretation.
+- **Citations:** Links to the databases and papers that support the results.
+- **Raw Data:** Expandable sections with the full output tables, alignments, and visualisations.
+- **Reasoning Trace:** Step-by-step log of what the AI agents did and why.
+
+Click **Generate Report** to compile multiple analyses into a publication-ready document.
+
+## Step 7: Invite Collaborators
+
+To share your project with teammates:
+
+1. Go to **Project Settings > Members**.
+2. Click **Invite**.
+3. Enter the collaborator's email address.
+4. Assign a role:
+   - **Viewer:** Read-only access to results and reports.
+   - **Member:** Can run analyses and upload data.
+   - **Admin:** Can manage project settings and members.
+5. Click **Send Invite**.
+
+Collaborators will receive an email invitation to join the project.
+
+## Next Steps
+
+- Explore the [API Reference](/api) for programmatic access.
+- Learn about the [7 AI Agents](/agents) and what each one does.
+- Set up [webhooks](/api/billing) to integrate with your existing tools.
+- Review [compliance documentation](/compliance) if you work with sensitive data.

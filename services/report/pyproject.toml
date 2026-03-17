@@ -1,0 +1,13 @@
+[project]
+name = "dgr-report-service"
+version = "0.1.0"
+description = "Report generation and export service"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+dependencies = [
+    "deep-genome-codex",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

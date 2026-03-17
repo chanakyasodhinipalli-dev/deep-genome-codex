@@ -1,0 +1,522 @@
+global:
+  namespace: deep-genome
+  imageRegistry: ghcr.io/aimed-ai/deep-genome-codex
+  imageTag: "0.4.0"
+  imagePullPolicy: IfNotPresent
+  imagePullSecrets:
+    - name: ghcr-credentials
+
+services:
+  auth:
+    enabled: true
+    replicas: 2
+    port: 8001
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env: {}
+    maxReplicas: 8
+
+  sequence:
+    enabled: true
+    replicas: 2
+    port: 8002
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+    env: {}
+    maxReplicas: 10
+
+  structure:
+    enabled: true
+    replicas: 2
+    port: 8003
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+    env: {}
+    maxReplicas: 10
+
+  pathway:
+    enabled: true
+    replicas: 2
+    port: 8004
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+    env: {}
+    maxReplicas: 10
+
+  rag:
+    enabled: true
+    replicas: 2
+    port: 8005
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+    env: {}
+    maxReplicas: 10
+
+  agent-orchestrator:
+    enabled: true
+    replicas: 2
+    port: 8006
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+    env: {}
+    maxReplicas: 8
+
+  mcp-gateway:
+    enabled: true
+    replicas: 2
+    port: 8007
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env: {}
+    maxReplicas: 8
+
+  dataset:
+    enabled: true
+    replicas: 2
+    port: 8008
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+    env: {}
+    maxReplicas: 10
+
+  report:
+    enabled: true
+    replicas: 2
+    port: 8009
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env: {}
+    maxReplicas: 6
+
+  notification:
+    enabled: true
+    replicas: 2
+    port: 8010
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env: {}
+    maxReplicas: 6
+
+  embedding:
+    enabled: true
+    replicas: 2
+    port: 8011
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+    env: {}
+    maxReplicas: 10
+
+  genomics:
+    enabled: true
+    replicas: 2
+    port: 8012
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+    env: {}
+    maxReplicas: 10
+
+  protein-design:
+    enabled: true
+    replicas: 2
+    port: 8013
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+    env: {}
+    maxReplicas: 10
+
+  pipeline:
+    enabled: true
+    replicas: 2
+    port: 8014
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+    env: {}
+    maxReplicas: 10
+
+  admin:
+    enabled: true
+    replicas: 2
+    port: 8015
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env: {}
+    maxReplicas: 6
+
+  collaboration:
+    enabled: true
+    replicas: 2
+    port: 8016
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env: {}
+    maxReplicas: 8
+
+  marketplace:
+    enabled: true
+    replicas: 2
+    port: 8017
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env: {}
+    maxReplicas: 8
+
+  hipaa:
+    enabled: true
+    replicas: 2
+    port: 8018
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      HIPAA_MODE_ENABLED: "true"
+    maxReplicas: 6
+
+database:
+  external: true
+  host: ""
+  port: 5432
+  name: deepgenome
+  username: deepgenome
+  password: ""
+  sslMode: require
+  maxConnections: 100
+
+redis:
+  external: true
+  host: ""
+  port: 6379
+  password: ""
+  db: 0
+  tls: true
+
+qdrant:
+  external: true
+  host: ""
+  port: 6333
+  apiKey: ""
+  tls: true
+
+elasticsearch:
+  external: true
+  host: ""
+  port: 9200
+  password: ""
+  tls: true
+
+gpu:
+  enabled: false
+  nodeSelector:
+    nvidia.com/gpu.present: "true"
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
+    - key: gpu-workload
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+  resources:
+    limits:
+      nvidia.com/gpu: 1
+    requests:
+      nvidia.com/gpu: 1
+  acceleratorType: nvidia-tesla-a100
+  runtimeClassName: nvidia
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: 100m
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  host: api.deepgenome.research
+  tls:
+    enabled: true
+    secretName: deep-genome-tls
+
+hipaa:
+  enabled: false
+  auditLogBucket: dgr-hipaa-audit
+  customerManagedKeyArn: ""
+  phiEncryptionKey: ""
+  baaTemplateS3Key: templates/baa_template.pdf
+
+monitoring:
+  prometheus:
+    enabled: true
+    scrapeInterval: 15s
+    port: 9090
+  grafana:
+    enabled: true
+    adminUser: admin
+    adminPassword: ""
+
+storage:
+  datasets:
+    bucket: dgr-datasets
+    region: us-east-1
+  reports:
+    bucket: dgr-reports
+    region: us-east-1
+  models:
+    bucket: dgr-models
+    region: us-east-1
+  hipaaAudit:
+    bucket: dgr-hipaa-audit
+    region: us-east-1
+
+serviceAccount:
+  create: true
+  name: deep-genome-sa
+  annotations: {}
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+networkPolicy:
+  enabled: true
+
+# ── Phase 6: Enterprise & Pharma Features ─────────────────────────────
+phase6:
+  hitrust:
+    enabled: true
+    replicas: 2
+    port: 8020
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      HITRUST_MODE_ENABLED: "true"
+      COMPLIANCE_FRAMEWORK: "hitrust-csf-v11"
+      AUDIT_LOG_LEVEL: "detailed"
+    maxReplicas: 6
+
+  federated-learning:
+    enabled: true
+    replicas: 2
+    port: 8021
+    grpcPort: 8421
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: "2"
+        memory: 4Gi
+    env:
+      FL_AGGREGATION_STRATEGY: "federated-averaging"
+      FL_MIN_PARTICIPANTS: "3"
+      FL_ROUND_TIMEOUT_SECONDS: "3600"
+      FL_DIFFERENTIAL_PRIVACY_ENABLED: "true"
+      FL_NOISE_MULTIPLIER: "1.1"
+      FL_MAX_GRAD_NORM: "1.0"
+    maxReplicas: 8
+
+  model-finetuning:
+    enabled: true
+    replicas: 2
+    port: 8022
+    resources:
+      requests:
+        cpu: "1"
+        memory: 2Gi
+      limits:
+        cpu: "4"
+        memory: 8Gi
+    env:
+      FINETUNING_BACKEND: "deepspeed"
+      MAX_CONCURRENT_JOBS: "4"
+      MODEL_REGISTRY_BUCKET: "dgr-models"
+      CHECKPOINT_INTERVAL_STEPS: "500"
+      MIXED_PRECISION: "bf16"
+      GRADIENT_CHECKPOINTING: "true"
+    maxReplicas: 8
+
+  wetlab:
+    enabled: true
+    replicas: 2
+    port: 8023
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+    env:
+      LIMS_INTEGRATION_ENABLED: "true"
+      EXPERIMENT_TRACKING_BACKEND: "internal"
+      PROTOCOL_VALIDATION_STRICT: "true"
+      SAMPLE_BARCODE_FORMAT: "uuid-v4"
+    maxReplicas: 8
+
+  clinical-trials:
+    enabled: true
+    replicas: 2
+    port: 8024
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+    env:
+      HIPAA_MODE_ENABLED: "true"
+      CFR_21_PART_11_ENABLED: "true"
+      TRIAL_REGISTRY_INTEGRATION: "clinicaltrials-gov"
+      AUDIT_TRAIL_ENABLED: "true"
+      DATA_ANONYMIZATION_LEVEL: "k-anonymity-5"
+      CONSENT_MANAGEMENT_ENABLED: "true"
+    maxReplicas: 6
+
+  triton-enterprise:
+    enabled: false
+    replicas: 2
+    httpPort: 8000
+    grpcPort: 8001
+    metricsPort: 8002
+    image: nvcr.io/nvidia/tritonserver
+    imageTag: "24.09-py3"
+    resources:
+      requests:
+        cpu: "4"
+        memory: 32Gi
+        nvidia.com/gpu: "1"
+      limits:
+        cpu: "16"
+        memory: 128Gi
+        nvidia.com/gpu: "1"
+    nodeSelector:
+      node-type: gpu-enterprise
+      gpu.model: h100
+    tolerations:
+      - key: nvidia.com/gpu-enterprise
+        operator: Equal
+        value: present
+        effect: NoSchedule
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
+    modelRepositorySize: 500Gi
+    maxReplicas: 8
+
+  gpuEnterprise:
+    enabled: false
+    nodeSelector:
+      node-type: gpu-enterprise
+      gpu.model: h100
+    tolerations:
+      - key: nvidia.com/gpu-enterprise
+        operator: Equal
+        value: present
+        effect: NoSchedule
+    resources:
+      limits:
+        nvidia.com/gpu: 1
+      requests:
+        nvidia.com/gpu: 1
+
+  enterpriseStorage:
+    enterpriseDataBucket: dgr-enterprise-data
+    genomicDataLakeBucket: dgr-genomic-data-lake
+    lustreFilesystemId: ""
+    efsFilesystemId: ""
+    region: us-east-1

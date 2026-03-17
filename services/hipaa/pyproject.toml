@@ -1,0 +1,13 @@
+[project]
+name = "dgr-hipaa-service"
+version = "0.1.0"
+description = "HIPAA compliance management for enterprise healthcare customers"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+dependencies = [
+    "deep-genome-codex",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

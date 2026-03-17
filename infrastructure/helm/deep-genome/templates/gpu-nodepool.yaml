@@ -1,0 +1,64 @@
+{{- if .Values.gpu.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "deep-genome.fullname" . }}-gpu-config
+  namespace: {{ include "deep-genome.namespace" . }}
+  labels:
+    {{- include "deep-genome.labels" . | nindent 4 }}
+data:
+  gpu-accelerator-type: {{ .Values.gpu.acceleratorType | quote }}
+  gpu-runtime-class: {{ .Values.gpu.runtimeClassName | quote }}
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: gpu-workload-priority
+  labels:
+    {{- include "deep-genome.labels" . | nindent 4 }}
+value: 1000000
+globalDefault: false
+description: "Priority class for GPU-accelerated bioinformatics workloads"
+---
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: {{ .Values.gpu.runtimeClassName }}
+  labels:
+    {{- include "deep-genome.labels" . | nindent 4 }}
+handler: {{ .Values.gpu.runtimeClassName }}
+scheduling:
+  nodeSelector:
+    {{- toYaml .Values.gpu.nodeSelector | nindent 4 }}
+  tolerations:
+    {{- toYaml .Values.gpu.tolerations | nindent 4 }}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: {{ include "deep-genome.fullname" . }}-gpu-quota
+  namespace: {{ include "deep-genome.namespace" . }}
+  labels:
+    {{- include "deep-genome.labels" . | nindent 4 }}
+spec:
+  hard:
+    requests.nvidia.com/gpu: "8"
+    limits.nvidia.com/gpu: "8"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: {{ include "deep-genome.fullname" . }}-gpu-limits
+  namespace: {{ include "deep-genome.namespace" . }}
+  labels:
+    {{- include "deep-genome.labels" . | nindent 4 }}
+spec:
+  limits:
+    - type: Container
+      max:
+        nvidia.com/gpu: "4"
+      default:
+        nvidia.com/gpu: "1"
+      defaultRequest:
+        nvidia.com/gpu: "1"
+{{- end }}

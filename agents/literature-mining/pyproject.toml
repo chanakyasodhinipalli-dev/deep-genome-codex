@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "dgr-agent-literature-mining"
+version = "0.1.0"
+description = "Literature Mining Agent — PubMed/bioRxiv search, citation extraction, gene-disease associations"
+requires-python = ">=3.12"
+license = "Proprietary"
+dependencies = [
+    "langgraph>=0.2.0",
+    "anthropic>=0.42.0",
+    "httpx>=0.28.0",
+    "structlog>=24.4.0",
+    "pydantic>=2.10.0",
+    "dgr-mcp-sdk",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24.0",
+    "pytest-mock>=3.14.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]

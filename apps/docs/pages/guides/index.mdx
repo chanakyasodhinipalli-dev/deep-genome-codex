@@ -1,0 +1,105 @@
+# Development Guides
+
+## Prerequisites
+
+- **Python 3.12+** — Install via pyenv or system package manager
+- **Node.js 20 LTS** — Install via nvm or fnm
+- **pnpm 9.x** — `npm install -g pnpm`
+- **uv** — `curl -LsSf https://astral.sh/uv/install.sh | sh`
+- **Docker & Docker Compose 2.x** — Docker Desktop or standalone
+- **Git** — Version 2.40+
+
+## Initial Setup
+
+```bash
+# 1. Clone the repository
+git clone https://github.com/AIMeD-ai/deep-genome-codex.git
+cd deep-genome-codex
+
+# 2. Copy environment variables
+cp .env.example .env
+
+# 3. Install Python dependencies
+uv sync
+
+# 4. Install Node.js dependencies
+pnpm install
+
+# 5. Install pre-commit hooks
+uv run pre-commit install
+
+# 6. Start infrastructure services
+make dev
+
+# 7. Run database migrations
+make migrate
+
+# 8. Start backend services
+make dev-api
+
+# 9. Start frontend (in a new terminal)
+make dev-web
+```
+
+## Running Tests
+
+```bash
+# All tests
+make test
+
+# Python tests only
+make test-python
+
+# TypeScript tests only
+make test-ts
+
+# With coverage
+make test-cov
+```
+
+## Linting and Formatting
+
+```bash
+# Check all
+make lint
+
+# Auto-format
+make format
+```
+
+## Database Migrations
+
+```bash
+# Create a new migration
+make migrate-create MSG="add new table"
+
+# Apply all pending migrations
+make migrate
+
+# Rollback last migration
+make migrate-down
+```
+
+## Docker Builds
+
+```bash
+# Build all images
+docker compose build
+
+# Build with GPU support
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml build
+```
+
+## Project Structure
+
+```
+deep-genome-codex/
+├── apps/           # Frontend apps (web, docs)
+├── services/       # Backend microservices
+├── mcp-servers/    # MCP tool servers
+├── agents/         # LangGraph AI agents
+├── packages/       # Shared libraries
+├── infrastructure/ # Terraform, K8s, Docker
+├── pipelines/      # Nextflow bioinformatics pipelines
+└── alembic/        # Database migrations
+```

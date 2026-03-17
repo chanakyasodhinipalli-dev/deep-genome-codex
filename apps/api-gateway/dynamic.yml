@@ -1,0 +1,147 @@
+http:
+  routers:
+    auth:
+      rule: "PathPrefix(`/api/v1/auth`)"
+      service: auth-service
+      entryPoints:
+        - web
+      middlewares:
+        - rate-limit
+        - cors
+
+    sequence:
+      rule: "PathPrefix(`/api/v1/sequences`)"
+      service: sequence-service
+      entryPoints:
+        - web
+      middlewares:
+        - rate-limit
+        - cors
+
+    structure:
+      rule: "PathPrefix(`/api/v1/structures`)"
+      service: structure-service
+      entryPoints:
+        - web
+      middlewares:
+        - rate-limit
+        - cors
+
+    pathway:
+      rule: "PathPrefix(`/api/v1/pathways`)"
+      service: pathway-service
+      entryPoints:
+        - web
+      middlewares:
+        - rate-limit
+        - cors
+
+    rag:
+      rule: "PathPrefix(`/api/v1/chat`)"
+      service: rag-service
+      entryPoints:
+        - web
+      middlewares:
+        - rate-limit
+        - cors
+
+    agents:
+      rule: "PathPrefix(`/api/v1/agents`)"
+      service: agent-orchestrator
+      entryPoints:
+        - web
+      middlewares:
+        - rate-limit
+        - cors
+
+    datasets:
+      rule: "PathPrefix(`/api/v1/datasets`)"
+      service: dataset-service
+      entryPoints:
+        - web
+      middlewares:
+        - rate-limit
+        - cors
+
+    reports:
+      rule: "PathPrefix(`/api/v1/reports`)"
+      service: report-service
+      entryPoints:
+        - web
+      middlewares:
+        - rate-limit
+        - cors
+
+    notifications:
+      rule: "PathPrefix(`/api/v1/notifications`) || PathPrefix(`/ws`)"
+      service: notification-service
+      entryPoints:
+        - web
+      middlewares:
+        - cors
+
+  services:
+    auth-service:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:8001"
+    sequence-service:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:8002"
+    structure-service:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:8003"
+    pathway-service:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:8004"
+    rag-service:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:8005"
+    agent-orchestrator:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:8006"
+    dataset-service:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:8008"
+    report-service:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:8009"
+    notification-service:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:8010"
+
+  middlewares:
+    rate-limit:
+      rateLimit:
+        average: 100
+        burst: 200
+        period: 1s
+
+    cors:
+      headers:
+        accessControlAllowOriginList:
+          - "http://localhost:3000"
+        accessControlAllowMethods:
+          - GET
+          - POST
+          - PUT
+          - PATCH
+          - DELETE
+          - OPTIONS
+        accessControlAllowHeaders:
+          - Authorization
+          - Content-Type
+          - X-Request-ID
+          - X-Tenant-ID
+        accessControlExposeHeaders:
+          - X-Request-ID
+        accessControlMaxAge: 3600
+        addVaryHeader: true

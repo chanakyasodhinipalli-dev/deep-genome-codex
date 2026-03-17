@@ -1,0 +1,121 @@
+# Deep Genome Research — AlertManager Configuration
+# Routes critical alerts to PagerDuty, warnings to Slack, everything to email.
+
+global:
+  resolve_timeout: 5m
+  smtp_smarthost: "${SMTP_SMARTHOST}"
+  smtp_from: "alertmanager@aimed.ai"
+  smtp_auth_username: "${SMTP_AUTH_USERNAME}"
+  smtp_auth_password: "${SMTP_AUTH_PASSWORD}"
+  smtp_require_tls: true
+  pagerduty_url: "https://events.pagerduty.com/v2/enqueue"
+  opsgenie_api_url: "https://api.opsgenie.com/"
+
+route:
+  receiver: email-all
+  group_by: ["alertname", "job"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - receiver: pagerduty-critical
+      match:
+        severity: critical
+      continue: true
+
+    - receiver: opsgenie-oncall
+      match:
+        severity: critical
+      continue: true
+
+    - receiver: slack-warnings
+      match:
+        severity: warning
+      continue: true
+
+    - receiver: email-all
+      match_re:
+        severity: "critical|warning|info"
+
+receivers:
+  - name: pagerduty-critical
+    pagerduty_configs:
+      - routing_key: "${PAGERDUTY_ROUTING_KEY}"
+        severity: "{{ .CommonLabels.severity }}"
+        description: "{{ .CommonAnnotations.summary }}"
+        details:
+          alert: "{{ .CommonLabels.alertname }}"
+          job: "{{ .CommonLabels.job }}"
+          description: "{{ .CommonAnnotations.description }}"
+          runbook_url: "{{ .CommonAnnotations.runbook_url }}"
+          num_firing: "{{ .Alerts.Firing | len }}"
+        client: "Deep Genome Research Alertmanager"
+        client_url: "http://grafana.aimed.ai:3001"
+
+  - name: slack-warnings
+    slack_configs:
+      - api_url: "${SLACK_WEBHOOK_URL}"
+        channel: "#dgr-alerts"
+        send_resolved: true
+        username: "DGR AlertManager"
+        icon_emoji: ":warning:"
+        title: >-
+          [{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}]
+          {{ .CommonLabels.alertname }}
+        text: >-
+          {{ range .Alerts }}
+          *Alert:* {{ .Labels.alertname }} — `{{ .Labels.severity }}`
+          *Service:* {{ .Labels.job }}
+          *Description:* {{ .Annotations.description }}
+          *Runbook:* {{ .Annotations.runbook_url }}
+          *Started:* {{ .StartsAt.Format "2006-01-02 15:04:05 UTC" }}
+          {{ if .EndsAt.IsZero }}{{ else }}*Resolved:* {{ .EndsAt.Format "2006-01-02 15:04:05 UTC" }}{{ end }}
+          ---
+          {{ end }}
+        actions:
+          - type: button
+            text: "View in Grafana"
+            url: "http://grafana.aimed.ai:3001"
+          - type: button
+            text: "Silence Alert"
+            url: "http://alertmanager.aimed.ai:9093/#/silences/new"
+
+  - name: email-all
+    email_configs:
+      - to: "ops@aimed.ai"
+        send_resolved: true
+        headers:
+          Subject: >-
+            [DGR {{ .Status | toUpper }}] {{ .CommonLabels.alertname }} — {{ .CommonLabels.job }}
+        html: |
+          <h2>Deep Genome Research Alert</h2>
+          <p><strong>Status:</strong> {{ .Status | toUpper }}</p>
+          <p><strong>Alert:</strong> {{ .CommonLabels.alertname }}</p>
+          <p><strong>Severity:</strong> {{ .CommonLabels.severity }}</p>
+          <p><strong>Service:</strong> {{ .CommonLabels.job }}</p>
+          {{ range .Alerts }}
+          <hr>
+          <p><strong>Description:</strong> {{ .Annotations.description }}</p>
+          <p><strong>Runbook:</strong> <a href="{{ .Annotations.runbook_url }}">{{ .Annotations.runbook_url }}</a></p>
+          <p><strong>Started:</strong> {{ .StartsAt.Format "2006-01-02 15:04:05 UTC" }}</p>
+          {{ end }}
+
+  - name: opsgenie-oncall
+    opsgenie_configs:
+      - api_key: "${OPSGENIE_API_KEY}"
+        message: "{{ .CommonLabels.alertname }} — {{ .CommonLabels.job }}"
+        description: "{{ .CommonAnnotations.description }}"
+        priority: "{{ if eq .CommonLabels.severity \"critical\" }}P1{{ else }}P3{{ end }}"
+        tags: "deepgenome,{{ .CommonLabels.team }},{{ .CommonLabels.severity }}"
+        details:
+          service: "{{ .CommonLabels.job }}"
+          severity: "{{ .CommonLabels.severity }}"
+          runbook_url: "{{ .CommonAnnotations.runbook_url }}"
+          num_firing: "{{ .Alerts.Firing | len }}"
+
+inhibit_rules:
+  - source_matchers:
+      - severity = critical
+    target_matchers:
+      - severity = warning
+    equal: ["alertname", "job"]

@@ -1,0 +1,252 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Qdrant Nightly Backup CronJob
+#
+# Creates snapshots of all Qdrant collections via the REST API,
+# uploads them to S3, and rotates snapshots older than 30 days.
+#
+# Schedule: Every day at 02:00 UTC
+# ─────────────────────────────────────────────────────────────────────────────
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: qdrant-backup-sa
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: qdrant-backup
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/part-of: deep-genome
+  annotations:
+    eks.amazonaws.com/role-arn: "${QDRANT_BACKUP_ROLE_ARN}"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: qdrant-backup
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: qdrant-backup
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/part-of: deep-genome
+  annotations:
+    description: "Nightly Qdrant snapshot backup to S3"
+    backup.deepgenome.ai/rpo: "24h"
+    backup.deepgenome.ai/retention: "30d"
+spec:
+  schedule: "0 2 * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 7
+  failedJobsHistoryLimit: 5
+  startingDeadlineSeconds: 600
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: qdrant-backup
+        app.kubernetes.io/component: backup
+      annotations:
+        backup.deepgenome.ai/type: "qdrant-snapshot"
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: qdrant-backup
+            app.kubernetes.io/component: backup
+          annotations:
+            prometheus.io/scrape: "false"
+        spec:
+          serviceAccountName: qdrant-backup-sa
+          restartPolicy: OnFailure
+          terminationGracePeriodSeconds: 60
+          containers:
+            - name: qdrant-backup
+              image: amazon/aws-cli:2.15.0
+              resources:
+                requests:
+                  memory: "128Mi"
+                  cpu: "100m"
+                limits:
+                  memory: "256Mi"
+                  cpu: "250m"
+              env:
+                - name: QDRANT_URL
+                  valueFrom:
+                    configMapKeyRef:
+                      name: deep-genome-config
+                      key: QDRANT_URL
+                - name: S3_BACKUP_BUCKET
+                  valueFrom:
+                    configMapKeyRef:
+                      name: deep-genome-config
+                      key: S3_BACKUP_BUCKET
+                - name: RETENTION_DAYS
+                  value: "30"
+              command:
+                - /bin/sh
+                - -euo
+                - pipefail
+                - -c
+                - |
+                  set -euo pipefail
+
+                  QDRANT_URL="${QDRANT_URL:-http://qdrant:6333}"
+                  S3_BUCKET="${S3_BACKUP_BUCKET:-dgr-backups}"
+                  S3_PREFIX="qdrant-snapshots"
+                  RETENTION_DAYS="${RETENTION_DAYS:-30}"
+                  TIMESTAMP=$(date -u +"%Y%m%dT%H%M%SZ")
+                  WORKDIR="/tmp/qdrant-backup-${TIMESTAMP}"
+
+                  mkdir -p "${WORKDIR}"
+
+                  echo "============================================"
+                  echo "Qdrant Backup Job — ${TIMESTAMP}"
+                  echo "Qdrant URL: ${QDRANT_URL}"
+                  echo "S3 Bucket:  s3://${S3_BUCKET}/${S3_PREFIX}/"
+                  echo "Retention:  ${RETENTION_DAYS} days"
+                  echo "============================================"
+
+                  # ── Step 1: Health check ──
+                  echo "[1/5] Checking Qdrant health..."
+                  HEALTH=$(curl -sf "${QDRANT_URL}/healthz" || true)
+                  if [ -z "${HEALTH}" ]; then
+                    echo "ERROR: Qdrant is not reachable at ${QDRANT_URL}"
+                    exit 1
+                  fi
+                  echo "Qdrant is healthy."
+
+                  # ── Step 2: List all collections ──
+                  echo "[2/5] Listing collections..."
+                  COLLECTIONS_JSON=$(curl -sf "${QDRANT_URL}/collections")
+                  COLLECTIONS=$(echo "${COLLECTIONS_JSON}" | python3 -c "
+                  import sys, json
+                  data = json.load(sys.stdin)
+                  for c in data.get('result', {}).get('collections', []):
+                      print(c['name'])
+                  " 2>/dev/null || true)
+
+                  if [ -z "${COLLECTIONS}" ]; then
+                    echo "WARNING: No collections found. Nothing to back up."
+                    exit 0
+                  fi
+                  echo "Collections found:"
+                  echo "${COLLECTIONS}" | sed 's/^/  - /'
+
+                  # ── Step 3: Create snapshots and upload to S3 ──
+                  echo "[3/5] Creating snapshots and uploading to S3..."
+                  BACKUP_MANIFEST="${WORKDIR}/manifest.json"
+                  echo '{"timestamp":"'"${TIMESTAMP}"'","collections":[' > "${BACKUP_MANIFEST}"
+                  FIRST=true
+                  FAIL_COUNT=0
+
+                  for COLLECTION in ${COLLECTIONS}; do
+                    echo "  Snapshotting collection: ${COLLECTION}..."
+
+                    # Create snapshot via Qdrant API
+                    SNAP_RESPONSE=$(curl -sf -X POST "${QDRANT_URL}/collections/${COLLECTION}/snapshots" || true)
+                    if [ -z "${SNAP_RESPONSE}" ]; then
+                      echo "  ERROR: Failed to create snapshot for ${COLLECTION}"
+                      FAIL_COUNT=$((FAIL_COUNT + 1))
+                      continue
+                    fi
+
+                    SNAP_NAME=$(echo "${SNAP_RESPONSE}" | python3 -c "
+                  import sys, json
+                  data = json.load(sys.stdin)
+                  print(data.get('result', {}).get('name', ''))
+                  " 2>/dev/null || true)
+
+                    if [ -z "${SNAP_NAME}" ]; then
+                      echo "  ERROR: Could not parse snapshot name for ${COLLECTION}"
+                      FAIL_COUNT=$((FAIL_COUNT + 1))
+                      continue
+                    fi
+                    echo "  Snapshot created: ${SNAP_NAME}"
+
+                    # Download snapshot from Qdrant
+                    SNAP_FILE="${WORKDIR}/${COLLECTION}_${SNAP_NAME}"
+                    curl -sf -o "${SNAP_FILE}" \
+                      "${QDRANT_URL}/collections/${COLLECTION}/snapshots/${SNAP_NAME}"
+
+                    if [ ! -f "${SNAP_FILE}" ] || [ ! -s "${SNAP_FILE}" ]; then
+                      echo "  ERROR: Downloaded snapshot file is empty for ${COLLECTION}"
+                      FAIL_COUNT=$((FAIL_COUNT + 1))
+                      continue
+                    fi
+
+                    SNAP_SIZE=$(stat -c%s "${SNAP_FILE}" 2>/dev/null || stat -f%z "${SNAP_FILE}" 2>/dev/null || echo "0")
+                    echo "  Snapshot size: ${SNAP_SIZE} bytes"
+
+                    # Upload to S3
+                    S3_KEY="${S3_PREFIX}/${TIMESTAMP}/${COLLECTION}/${SNAP_NAME}"
+                    echo "  Uploading to s3://${S3_BUCKET}/${S3_KEY}..."
+                    aws s3 cp "${SNAP_FILE}" "s3://${S3_BUCKET}/${S3_KEY}" \
+                      --metadata "collection=${COLLECTION},timestamp=${TIMESTAMP}" \
+                      --no-progress
+
+                    echo "  Upload complete for ${COLLECTION}."
+
+                    # Delete local snapshot to free disk space
+                    rm -f "${SNAP_FILE}"
+
+                    # Delete snapshot from Qdrant server to free space
+                    curl -sf -X DELETE "${QDRANT_URL}/collections/${COLLECTION}/snapshots/${SNAP_NAME}" > /dev/null || true
+
+                    # Add to manifest
+                    if [ "${FIRST}" = true ]; then
+                      FIRST=false
+                    else
+                      echo ',' >> "${BACKUP_MANIFEST}"
+                    fi
+                    echo '{"name":"'"${COLLECTION}"'","snapshot":"'"${SNAP_NAME}"'","s3_key":"'"${S3_KEY}"'","size_bytes":'"${SNAP_SIZE}"'}' >> "${BACKUP_MANIFEST}"
+                  done
+
+                  echo ']}' >> "${BACKUP_MANIFEST}"
+
+                  # Upload manifest
+                  aws s3 cp "${BACKUP_MANIFEST}" \
+                    "s3://${S3_BUCKET}/${S3_PREFIX}/${TIMESTAMP}/manifest.json" \
+                    --no-progress
+                  echo "  Manifest uploaded."
+
+                  # ── Step 4: Rotate old snapshots ──
+                  echo "[4/5] Rotating snapshots older than ${RETENTION_DAYS} days..."
+                  CUTOFF_DATE=$(date -u -d "${RETENTION_DAYS} days ago" +"%Y%m%dT" 2>/dev/null || date -u -v-${RETENTION_DAYS}d +"%Y%m%dT" 2>/dev/null || echo "")
+
+                  if [ -n "${CUTOFF_DATE}" ]; then
+                    # List all date-prefixed directories in the snapshot path
+                    aws s3 ls "s3://${S3_BUCKET}/${S3_PREFIX}/" --recursive \
+                      | awk '{print $4}' \
+                      | grep -oP "${S3_PREFIX}/\K[0-9]{8}T" \
+                      | sort -u \
+                      | while read -r DATE_PREFIX; do
+                        if [ "${DATE_PREFIX}" \< "${CUTOFF_DATE}" ]; then
+                          echo "  Deleting old backup: ${S3_PREFIX}/${DATE_PREFIX}*"
+                          aws s3 rm "s3://${S3_BUCKET}/${S3_PREFIX}/" \
+                            --recursive \
+                            --exclude "*" \
+                            --include "${DATE_PREFIX}*" \
+                            --no-progress 2>/dev/null || true
+                        fi
+                      done
+                    echo "  Rotation complete."
+                  else
+                    echo "  WARNING: Could not compute cutoff date. Skipping rotation."
+                  fi
+
+                  # ── Step 5: Summary ──
+                  echo "[5/5] Backup summary:"
+                  echo "  Collections backed up: $(echo "${COLLECTIONS}" | wc -l)"
+                  echo "  Failures: ${FAIL_COUNT}"
+                  echo "  Timestamp: ${TIMESTAMP}"
+                  echo "  S3 location: s3://${S3_BUCKET}/${S3_PREFIX}/${TIMESTAMP}/"
+
+                  # Clean up work directory
+                  rm -rf "${WORKDIR}"
+
+                  if [ "${FAIL_COUNT}" -gt 0 ]; then
+                    echo "ERROR: ${FAIL_COUNT} collection(s) failed to back up."
+                    exit 1
+                  fi
+
+                  echo "Qdrant backup completed successfully."

@@ -1,0 +1,212 @@
+# Kubernetes RBAC for Deep Genome Research
+# Principle of least privilege: each service gets its own ServiceAccount
+# with only the permissions it requires.
+---
+# ── Generic service account (referenced by default deployments) ──────
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: deep-genome-sa
+  namespace: deepgenome
+  labels:
+    app.kubernetes.io/part-of: deep-genome
+automountServiceAccountToken: false
+
+---
+# ── Auth service account (needs secrets for JWT keys, OAuth creds) ───
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: deep-genome-auth-sa
+  namespace: deepgenome
+  labels:
+    app.kubernetes.io/part-of: deep-genome
+    app.kubernetes.io/component: auth
+automountServiceAccountToken: false
+
+---
+# ── Data service account (needs configmaps + secrets for DB creds) ───
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: deep-genome-data-sa
+  namespace: deepgenome
+  labels:
+    app.kubernetes.io/part-of: deep-genome
+    app.kubernetes.io/component: data
+automountServiceAccountToken: false
+
+---
+# ── GPU service account (needs access to GPU nodes and jobs) ─────────
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: deep-genome-gpu-sa
+  namespace: deepgenome
+  labels:
+    app.kubernetes.io/part-of: deep-genome
+    app.kubernetes.io/component: gpu
+automountServiceAccountToken: false
+
+---
+# ════════════════════════════════════════════════════════════════════════
+# Roles
+# ════════════════════════════════════════════════════════════════════════
+
+# ── Reader role: read-only access to pods, services, configmaps, secrets
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: deep-genome-reader
+  namespace: deepgenome
+  labels:
+    app.kubernetes.io/part-of: deep-genome
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "configmaps", "secrets"]
+    verbs: ["get", "list", "watch"]
+
+---
+# ── Data reader role: read access to pods, services, configmaps, PVCs
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: deep-genome-data-reader
+  namespace: deepgenome
+  labels:
+    app.kubernetes.io/part-of: deep-genome
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "configmaps", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch"]
+
+---
+# ── GPU operator role: manage pods/services read + create/delete jobs
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: deep-genome-gpu-operator
+  namespace: deepgenome
+  labels:
+    app.kubernetes.io/part-of: deep-genome
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+
+---
+# ════════════════════════════════════════════════════════════════════════
+# RoleBindings
+# ════════════════════════════════════════════════════════════════════════
+
+# ── Auth SA -> reader (needs secrets for JWT/OAuth) ──────────────────
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: deep-genome-auth-reader-binding
+  namespace: deepgenome
+  labels:
+    app.kubernetes.io/part-of: deep-genome
+subjects:
+  - kind: ServiceAccount
+    name: deep-genome-auth-sa
+    namespace: deepgenome
+roleRef:
+  kind: Role
+  name: deep-genome-reader
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ── Data SA -> data-reader (configmaps, PVCs for data services) ──────
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: deep-genome-data-reader-binding
+  namespace: deepgenome
+  labels:
+    app.kubernetes.io/part-of: deep-genome
+subjects:
+  - kind: ServiceAccount
+    name: deep-genome-data-sa
+    namespace: deepgenome
+roleRef:
+  kind: Role
+  name: deep-genome-data-reader
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ── GPU SA -> gpu-operator (jobs for structure prediction) ───────────
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: deep-genome-gpu-operator-binding
+  namespace: deepgenome
+  labels:
+    app.kubernetes.io/part-of: deep-genome
+subjects:
+  - kind: ServiceAccount
+    name: deep-genome-gpu-sa
+    namespace: deepgenome
+roleRef:
+  kind: Role
+  name: deep-genome-gpu-operator
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ── Default SA -> data-reader (minimal read access) ─────────────────
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: deep-genome-default-reader-binding
+  namespace: deepgenome
+  labels:
+    app.kubernetes.io/part-of: deep-genome
+subjects:
+  - kind: ServiceAccount
+    name: deep-genome-sa
+    namespace: deepgenome
+roleRef:
+  kind: Role
+  name: deep-genome-data-reader
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ════════════════════════════════════════════════════════════════════════
+# ClusterRole for monitoring (Prometheus metrics scraping)
+# ════════════════════════════════════════════════════════════════════════
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: deep-genome-metrics-reader
+  labels:
+    app.kubernetes.io/part-of: deep-genome
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "endpoints"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["nodes", "nodes/metrics", "nodes/proxy"]
+    verbs: ["get", "list", "watch"]
+  - nonResourceURLs: ["/metrics", "/metrics/cadvisor"]
+    verbs: ["get"]
+
+---
+# Bind the cluster-level metrics reader to the default SA so Prometheus
+# (running with this SA) can scrape across namespaces.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: deep-genome-metrics-reader-binding
+  labels:
+    app.kubernetes.io/part-of: deep-genome
+subjects:
+  - kind: ServiceAccount
+    name: deep-genome-sa
+    namespace: deepgenome
+roleRef:
+  kind: ClusterRole
+  name: deep-genome-metrics-reader
+  apiGroup: rbac.authorization.k8s.io

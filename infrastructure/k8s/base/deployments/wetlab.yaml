@@ -1,0 +1,148 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wetlab
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: wetlab
+    app.kubernetes.io/part-of: deep-genome-codex
+    app.kubernetes.io/component: backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wetlab
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wetlab
+        app.kubernetes.io/part-of: deep-genome-codex
+        app.kubernetes.io/component: backend
+    spec:
+      serviceAccountName: deep-genome-sa
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: wetlab
+          image: deep-genome-codex/wetlab:latest
+          ports:
+            - containerPort: 8023
+              protocol: TCP
+              name: http
+          envFrom:
+            - configMapRef:
+                name: deep-genome-config
+            - secretRef:
+                name: deep-genome-secrets
+          env:
+            - name: SERVICE_NAME
+              value: wetlab
+            - name: SERVICE_PORT
+              value: "8023"
+            - name: LIMS_INTEGRATION_ENABLED
+              value: "true"
+            - name: EXPERIMENT_TRACKING_BACKEND
+              value: "internal"
+            - name: PROTOCOL_VALIDATION_STRICT
+              value: "true"
+            - name: SAMPLE_BARCODE_FORMAT
+              value: "uuid-v4"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8023
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8023
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+              readOnly: false
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wetlab
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: wetlab
+    app.kubernetes.io/part-of: deep-genome-codex
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8023
+      targetPort: 8023
+      protocol: TCP
+      name: http
+  selector:
+    app.kubernetes.io/name: wetlab
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: wetlab-sa
+  namespace: deep-genome
+  labels:
+    app.kubernetes.io/name: wetlab
+    app.kubernetes.io/part-of: deep-genome-codex
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: wetlab
+  namespace: deep-genome
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: wetlab
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
