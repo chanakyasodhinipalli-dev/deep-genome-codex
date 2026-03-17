@@ -314,7 +314,7 @@ jobs:
           tags: scan-target:api
 
       - name: Trivy scan API image
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: scan-target:api
           format: sarif
@@ -331,7 +331,7 @@ jobs:
           tags: scan-target:web
 
       - name: Trivy scan Web image
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: scan-target:web
           format: sarif
