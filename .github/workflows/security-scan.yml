@@ -53,7 +53,7 @@ jobs:
           tags: scan-target:${{ matrix.service.name }}
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: scan-target:${{ matrix.service.name }}
           format: sarif
@@ -75,7 +75,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Run Trivy filesystem scanner
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           scan-type: fs
           scan-ref: .
@@ -143,7 +143,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Run Trivy IaC scanner on Terraform
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           scan-type: config
           scan-ref: infrastructure/terraform
@@ -152,7 +152,7 @@ jobs:
           severity: CRITICAL,HIGH
 
       - name: Run Trivy IaC scanner on Kubernetes
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           scan-type: config
           scan-ref: infrastructure/k8s
