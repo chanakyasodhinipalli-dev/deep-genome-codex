@@ -25,7 +25,7 @@
     "clsx": "^2.1.0",
     "cytoscape": "^3.30.0",
     "cytoscape-cose-bilkent": "^4.1.0",
-    "lucide-react": "^0.468.0",
+    "lucide-react": "^1.7.0",
     "molstar": "^4.5.0",
     "react-markdown": "^9.0.0",
     "remark-gfm": "^4.0.0"
