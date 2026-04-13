@@ -35,7 +35,7 @@ dependencies = [
     "tenacity>=9.0.0",
     "orjson>=3.10.0",
     # Phase 3: Security & Compliance
-    "cryptography>=43.0.0",
+    "cryptography>=46.0.7",
     "langsmith>=0.2.0",
     # Phase 4: Advanced AI & Enterprise
     "stripe>=8.0.0",
