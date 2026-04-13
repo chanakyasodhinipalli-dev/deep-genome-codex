@@ -36,7 +36,7 @@ dependencies = [
     "orjson>=3.10.0",
     # Phase 3: Security & Compliance
     "cryptography>=43.0.0",
-    "langsmith>=0.2.0",
+    "langsmith>=0.7.30",
     # Phase 4: Advanced AI & Enterprise
     "stripe>=8.0.0",
     "nextflow>=24.0.0",
